@@ -4,13 +4,13 @@ Mac、Windows 可以使用 Docker Desktop；Linux 可以使用 Docker Engine 和
 
 ## 下载并启动
 
-1. 启动电脑上的 Docker。在一个空文件夹里保存 [compose.yaml](https://github.com/raven1997s/gtavi-subtitles/releases/download/lan-1.2.0/compose.yaml)，再从下表下载适合这台电脑的镜像包，放进同一文件夹。保留压缩包的原文件名。
+1. 启动电脑上的 Docker。在一个空文件夹里保存 [compose.yaml](https://github.com/raven1997s/gtavi-subtitles/releases/download/lan-1.2.1/compose.yaml)，再从下表下载适合这台电脑的镜像包，放进同一文件夹。保留压缩包的原文件名。
 2. 在这个文件夹打开终端，运行与你下载的文件对应的导入命令。
 
    | 电脑的处理器 | 下载 | 导入命令 |
    | --- | --- | --- |
-   | Intel 或 AMD | [下载 amd64 镜像](https://github.com/raven1997s/gtavi-subtitles/releases/download/lan-1.2.0/gtavi-subtitles-linux-amd64.tar.gz) | `docker load -i gtavi-subtitles-linux-amd64.tar.gz` |
-   | Apple M 系列或其他 ARM64 | [下载 arm64 镜像](https://github.com/raven1997s/gtavi-subtitles/releases/download/lan-1.2.0/gtavi-subtitles-linux-arm64.tar.gz) | `docker load -i gtavi-subtitles-linux-arm64.tar.gz` |
+   | Intel 或 AMD | [下载 amd64 镜像](https://github.com/raven1997s/gtavi-subtitles/releases/download/lan-1.2.1/gtavi-subtitles-linux-amd64.tar.gz) | `docker load -i gtavi-subtitles-linux-amd64.tar.gz` |
+   | Apple M 系列或其他 ARM64 | [下载 arm64 镜像](https://github.com/raven1997s/gtavi-subtitles/releases/download/lan-1.2.1/gtavi-subtitles-linux-arm64.tar.gz) | `docker load -i gtavi-subtitles-linux-arm64.tar.gz` |
 
 3. 在同一个终端运行 `docker compose up --no-build --pull never`。首次启动会下载字幕资源和语音模型。等终端显示收音链接，再打开浏览器。
 

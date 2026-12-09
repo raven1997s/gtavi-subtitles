@@ -20,6 +20,34 @@ function put(id, value) {
   if (node.textContent !== value) node.textContent = value;
 }
 
+function scrollBehavior() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+}
+
+function resetStageScroll() {
+  el("stage").scrollTop = 0;
+}
+
+const panelBindings = [
+  ["transcript", "toggle-transcript"],
+  ["speech-panel", "toggle-speech"],
+  ["sync", "toggle-sync"]
+];
+
+function syncPanelsUI() {
+  el("toggle-transcript").hidden = el("transcript").hidden;
+  let anyOpen = false;
+  for (const [panelId, btnId] of panelBindings) {
+    const panel = el(panelId);
+    const btn = el(btnId);
+    const open = !panel.hidden && panel.open;
+    if (open) anyOpen = true;
+    btn.setAttribute("aria-expanded", String(open));
+    btn.classList.toggle("is-active", open);
+  }
+  el("viewer").classList.toggle("has-panel-open", anyOpen);
+}
+
 function setMode(mode) {
   const transcribing = mode === "transcribing";
   el("viewer").classList.toggle("is-transcribing", transcribing);
@@ -43,6 +71,7 @@ function clearTrackState() {
   el("cue-list").replaceChildren();
   el("transcript").hidden = true;
   el("transcript").open = false;
+  syncPanelsUI();
 }
 
 function clearCaptions() {
@@ -64,6 +93,7 @@ function idle(title, detail, connection, online) {
   el("idle").hidden = false;
   put("idle-title", title);
   put("idle-detail", detail);
+  resetStageScroll();
   setConnection(connection, online ? "online" : "offline");
 }
 
@@ -95,10 +125,18 @@ function render() {
   const index = latestStarted(pos);
   const cue = index >= 0 && pos < cues[index].b ? cues[index] : null;
   if (cue !== lastCue) {
-    put("zh", cue?.zh || "");
-    put("src", cue?.src || "");
-    put("speaker", cue?.speaker || "");
-    el("speaker").hidden = !cue?.speaker;
+    const nextZh = cue?.zh || "";
+    const nextSrc = cue?.src || "";
+    const nextSpeaker = cue?.speaker || "";
+    const textChanged =
+      el("zh").textContent !== nextZh ||
+      el("src").textContent !== nextSrc ||
+      el("speaker").textContent !== nextSpeaker;
+    put("zh", nextZh);
+    put("src", nextSrc);
+    put("speaker", nextSpeaker);
+    el("speaker").hidden = !nextSpeaker;
+    if (textChanged) resetStageScroll();
     lastCue = cue;
   }
   if (el("transcript").open && el("cue-list").children[index]?.getAttribute("aria-current") !== "true") {
@@ -146,6 +184,7 @@ function update(state) {
     const src = typeof state.src === "string" && state.src.trim() ? state.src : "";
     const message = typeof state.message === "string" ? state.message.trim() : "";
     const hasText = Boolean(zh || src);
+    const textChanged = el("zh").textContent !== zh || el("src").textContent !== src;
     put("library", "通用语音");
     put("title", message);
     put("speaker", "");
@@ -156,6 +195,7 @@ function update(state) {
     el("metadata").hidden = false;
     el("captions").hidden = !hasText;
     el("transcribing-wait").hidden = hasText;
+    if (textChanged || !hasText) resetStageScroll();
     setConnection("识别中", "transcribing");
     return;
   }
@@ -190,6 +230,7 @@ function update(state) {
     el("metadata").hidden = false;
     el("transcript").hidden = !cues.length;
     if (!cues.length) el("transcript").open = false;
+    syncPanelsUI();
     setConnection("已锁定", "online");
   }
   // A silent Wi-Fi drop may precede EventSource.onerror by many seconds.
@@ -282,3 +323,49 @@ function followSpeech() {
 }
 el("speech-panel").addEventListener("toggle", followSpeech);
 document.addEventListener("visibilitychange", followSpeech);
+
+const landscapeQuery = window.matchMedia("(orientation: landscape)");
+const narrowLandscapeQuery = window.matchMedia("(orientation: landscape) and (max-width: 639px)");
+
+function enforceSingleLandscapePanel(preferred) {
+  if (!landscapeQuery.matches) return;
+  let kept = false;
+  for (const [panelId] of panelBindings) {
+    const panel = el(panelId);
+    if (!panel.open) continue;
+    if ((preferred && panel === preferred) || (!preferred && !kept)) {
+      kept = true;
+    } else {
+      panel.open = false;
+    }
+  }
+}
+
+for (const [panelId, btnId] of panelBindings) {
+  const panel = el(panelId);
+  const btn = el(btnId);
+  panel.addEventListener("toggle", () => {
+    if (panel.open) enforceSingleLandscapePanel(panel);
+    syncPanelsUI();
+  });
+  btn.addEventListener("click", () => {
+    if (panel.hidden) return;
+    const willOpen = !panel.open;
+    if (willOpen) enforceSingleLandscapePanel(panel);
+    panel.open = willOpen;
+    syncPanelsUI();
+    if (narrowLandscapeQuery.matches) {
+      if (willOpen) {
+        requestAnimationFrame(() => panel.scrollIntoView({ block: "nearest", behavior: scrollBehavior() }));
+      } else {
+        window.scrollTo({ top: 0, behavior: scrollBehavior() });
+      }
+    }
+  });
+}
+
+landscapeQuery.addEventListener("change", () => {
+  enforceSingleLandscapePanel();
+  syncPanelsUI();
+});
+syncPanelsUI();

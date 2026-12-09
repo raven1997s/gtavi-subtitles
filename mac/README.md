@@ -25,9 +25,11 @@ python3 mac/install_packs.py ~/Downloads/base_packs.zip ~/Downloads/police_pack.
 
 网页显示「监听中」后，播放已入库的内容。锁定后会显示所属资源库、双语台词和说话人；「整轨字幕」可手动浏览，「字幕同步」用来补偿电视相对于 Mac 音源的快慢。回放结束、信号中断或断开连接时会清掉旧字幕。按 Ctrl+C 停止主机。
 
-<img src="docs/lan-subtitles.png" width="280" alt="真实警台参考录音在手机宽度的 WebKit 字幕页显示中英文、整轨字幕及同步控制">
+将 iPhone 或 iPad 横放，主字幕区会优先使用可用空间。顶部的「整轨」「听写」「同步」可随时打开或收起；较宽的横屏会在右侧显示工具面板，较窄的横屏可向下查看。切回竖屏时继续跟随同一条音轨。升级主机后刷新 Safari 即可使用新版布局。
 
-图为 macOS WebKit 的手机尺寸窗口，输入取自发行库的警台参考模板。
+<img src="docs/landscape-ipad.png" width="680" alt="平板横屏尺寸下，左侧为警台中英字幕，右侧为可滚动的整轨字幕列表">
+
+图为警台参考录音在 iPad 横屏尺寸的 WebKit 窗口中的回放画面。
 
 ## 选择音频源
 
@@ -74,3 +76,5 @@ ctest --test-dir mac/build/tests --output-on-failure
 python3 -m unittest discover -s mac -p test_server.py
 mac/build/tests/test_police_fft resources/mac/police 412814 1051788 695912
 ```
+
+横屏布局回归可另用 Playwright 的 WebKit 执行 `node mac/tests/test-landscape.cjs`，覆盖旋转、字幕滚动及工具面板。该测试仅供开发使用。
