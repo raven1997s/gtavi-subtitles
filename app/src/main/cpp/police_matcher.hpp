@@ -128,6 +128,10 @@ public:
     static constexpr int kRate = 11025;
 
     PoliceMatcher();
+#ifdef GAMESUB_APPLE_ACCELERATE
+    ~PoliceMatcher();
+    void set_fft_enabled(bool enabled);
+#endif
 
     bool open(
         const std::string& fp_index_path,
@@ -175,6 +179,11 @@ private:
         double position = 0.0;
     };
 
+#ifdef GAMESUB_APPLE_ACCELERATE
+    friend struct PoliceWaveformTest;
+    class WaveFft;
+    std::unique_ptr<WaveFft> fft_;
+#endif
     PoliceConfig cfg_{};
     std::shared_ptr<FpIndex> index_;
     DctTemplateReader dct_;

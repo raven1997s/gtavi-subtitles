@@ -13,6 +13,8 @@
 
 </div>
 
+**Mac mini / Mac + iPhone / iPad 局域网四库版**已支持在 Mac 识别游戏声音、向 Safari 推送中英字幕，可选警台 FFT 加速。[安装与使用](mac/README.md)
+
 ---
 
 ## 💡 项目缘起与特别致谢 (Credits & Acknowledgements)

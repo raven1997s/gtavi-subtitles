@@ -4,6 +4,13 @@
 #include <zlib.h>
 #endif
 
+#ifdef GAMESUB_APPLE_ACCELERATE
+#include <Accelerate/Accelerate.h>
+#include <bit>
+#include <limits>
+#include <new>
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -468,6 +475,57 @@ bool SpectralTemplateReader::decode_packet(const uint8_t* packet, size_t size, S
 // PoliceMatcher
 // ============================================================================
 
+#ifdef GAMESUB_APPLE_ACCELERATE
+class PoliceMatcher::WaveFft {
+    // The current 2.35 s police query fits in 32K. Longer inputs use the direct verifier.
+    static constexpr int kMaxLog = 15;
+    static constexpr int kMaxN = 1 << kMaxLog;
+    std::array<float, 3 * kMaxN> scratch_;
+    FFTSetup setup_ = vDSP_create_fftsetup(kMaxLog, kFFTRadix2);
+
+public:
+    ~WaveFft() { if (setup_) vDSP_destroy_fftsetup(setup_); }
+
+    const float* correlations(const float* test, int test_len, const float* ref, int len) {
+        if (!setup_ || test_len > kMaxN) return nullptr;
+        const int log_n = std::bit_width(static_cast<unsigned>(test_len - 1));
+        const int n = 1 << log_n;
+        float* work = scratch_.data();
+        DSPSplitComplex r{work + n, work + n + n / 2};
+        DSPSplitComplex q{work + 2 * n, work + 2 * n + n / 2};
+        auto forward = [&](DSPSplitComplex& z, int samples) {
+            std::fill(work + samples, work + n, 0.0f);
+            vDSP_ctoz(reinterpret_cast<const DSPComplex*>(work), 2, &z, 1, n / 2);
+            vDSP_fft_zrip(setup_, &z, 1, log_n, FFT_FORWARD);
+        };
+        // Circular convolution agrees with the linear result on [len-1, test_len).
+        std::reverse_copy(ref, ref + len, work);
+        forward(r, len);
+        std::copy_n(test, test_len, work);
+        forward(q, test_len);
+        // vDSP packs the real DC and Nyquist bins into complex slot zero.
+        const float dc = r.realp[0] * q.realp[0];
+        const float nyquist = r.imagp[0] * q.imagp[0];
+        vDSP_zvmul(&r, 1, &q, 1, &r, 1, n / 2, 1);
+        r.realp[0] = dc;
+        r.imagp[0] = nyquist;
+        vDSP_fft_zrip(setup_, &r, 1, log_n, FFT_INVERSE);
+        vDSP_ztoc(&r, 1, reinterpret_cast<DSPComplex*>(work), 2, n / 2);
+        float* valid = work + len - 1;
+        const float scale = 1.0f / (4 * n);
+        vDSP_vsmul(valid, 1, &scale, valid, 1, test_len - len + 1);
+        return valid;
+    }
+};
+
+PoliceMatcher::~PoliceMatcher() = default;
+
+void PoliceMatcher::set_fft_enabled(bool enabled) {
+    if (!enabled) fft_.reset();
+    else if (!fft_) fft_.reset(new (std::nothrow) WaveFft);
+}
+#endif
+
 PoliceMatcher::PoliceMatcher() {
     for (int i = 0; i < kSpfWidth; ++i) {
         spf_hann_[i] = static_cast<float>(
@@ -605,11 +663,41 @@ PoliceMatcher::WvtCheck PoliceMatcher::verify_wvt1(
         psum[i + 1] = psum[i] + v * v;
     }
 
+    auto denominator = [&](int k) {
+        const double e = psum[k + len] - psum[k];
+        return std::sqrt(std::max(1e-20, e * ref_pow));
+    };
+#ifdef GAMESUB_APPLE_ACCELERATE
+    // FFT proposes a peak. Never use an approximate score for a threshold or decoy test.
+    const float* estimates = fft_ ? fft_->correlations(test, test_len, ref, len) : nullptr;
+    int proposal = 0;
+    double exact_peak = -1.0;
+    double allowance = 0.0;
+    if (estimates) {
+        double peak = -1.0;
+        for (int k = 0; k < num_lags; ++k) {
+            const double score = std::abs(estimates[k]) / denominator(k);
+            if (!std::isfinite(score)) { estimates = nullptr; break; }
+            if (score > peak) { peak = score; proposal = k; }
+        }
+        if (estimates) {
+            exact_peak = std::abs(dot_f32(test + proposal, ref, len)) / denominator(proposal);
+            // Use total query energy so quiet subwindows get a larger normalized margin.
+            // This experimental margin covers observed roundoff; vDSP publishes no strict
+            // forward error bound. The scalar path remains selectable on every Mac.
+            allowance = std::sqrt(ref_pow * psum.back()) * std::numeric_limits<float>::epsilon()
+                        * (len + 2048.0);
+        }
+    }
+#endif
     double best_abs = -1.0;
     int best_k = 0;
     for (int k = 0; k < num_lags; ++k) {
-        const double e = psum[k + len] - psum[k];
-        const double denom = std::sqrt(std::max(1e-20, e * ref_pow));
+        const double denom = denominator(k);
+#ifdef GAMESUB_APPLE_ACCELERATE
+        if (estimates && k != proposal && std::abs(estimates[k]) + allowance < exact_peak * denom)
+            continue;
+#endif
         const double c = std::abs(static_cast<double>(dot_f32(test + k, ref, static_cast<size_t>(len)))) / denom;
         if (c > best_abs) {
             best_abs = c;

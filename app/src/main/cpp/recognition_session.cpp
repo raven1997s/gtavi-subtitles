@@ -838,6 +838,7 @@ StepSnapshot RecognitionSession::step(double now_sec) {
     snap.lib_index = active.lib_index;
     snap.track_n = active.track_n;
     snap.pos_sec = active.pos;
+    snap.pos_time = active.stamp;
     snap.confidence = active.match.confidence;
     snap.votes = static_cast<int>(active.match.matched_hashes);
     snap.level_db = raw_db;

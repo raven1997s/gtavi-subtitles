@@ -1,0 +1,70 @@
+# Mac 主机与 iPhone / iPad 局域网字幕
+
+Mac mini 或 Mac 读取游戏声音，在本机识别电台节目、歌曲、NPC 对话和警台播报。同一 Wi-Fi 下的苹果设备用 Safari 看中英字幕，可以浏览整轨、调整字幕快慢。手机只接收字幕和时间位置，四个资源库放在 Mac 上。
+
+## 第一次启动
+
+在 Mac 的终端运行。需要 Xcode Command Line Tools、Python 3.9+、CMake 3.22+；麦克风和文件回放使用 FFmpeg。若尚未安装 Apple 编译工具，先运行 `xcode-select --install` 并完成系统安装。已安装 Homebrew 的机器可这样准备依赖。
+
+```sh
+brew install cmake ffmpeg python
+git clone https://github.com/raven1997s/gtavi-radio-zh-android.git
+cd gtavi-radio-zh-android
+```
+
+从原项目的资源发行页下载 `base_packs.zip` 和 `police_pack.zip` 到「下载」目录，保留 ZIP。两个文件合计约 2.01 GiB，展开后另占约 2.24 GiB。 [下载四库资源](https://github.com/cuicui-V5/gtavi-radio-zh-android/releases/tag/packs-v1.0.0)
+
+```sh
+python3 mac/install_packs.py ~/Downloads/base_packs.zip ~/Downloads/police_pack.zip
+./mac/start.command --police-fft
+```
+
+默认使用 Mac 当前的音频输入。首次使用麦克风时按 macOS 提示授权。部分 Mac mini 需要接入 USB 麦克风、支持麦克风的耳机或已有音频采集设备；也可以用下方的应用声音模式。终端打印形如 `http://my-mac.local:8765/` 的地址。保持终端打开，在同一局域网的 iPhone 或 iPad 用 Safari 访问该地址。若 .local 名称无法解析，换成 Mac 在「系统设置 → 网络」中显示的局域网 IP。macOS 防火墙询问时允许局域网入站连接。
+
+网页显示「监听中」后，播放已入库的内容。锁定后会显示所属资源库、双语台词和说话人；「整轨字幕」可手动浏览，「字幕同步」用来补偿电视相对于 Mac 音源的快慢。回放结束、信号中断或断开连接时会清掉旧字幕。按 Ctrl+C 停止主机。
+
+<img src="docs/lan-subtitles.png" width="280" alt="真实警台参考录音在手机宽度的 WebKit 字幕页显示中英文、整轨字幕及同步控制">
+
+图为 macOS WebKit 的手机尺寸窗口，输入取自发行库的警台参考模板。
+
+## 选择音频源
+
+- **直接听 Mac 上的游戏或串流应用。** macOS 13+ 可按 bundle ID 捕获正在运行的应用。先启动串流并确认 Mac 能听见游戏声音。以下示例以本地安装的 PS Remote Play 为例，应用名称以 Finder 显示为准。这条路径需要可用显示器，并要在 Mac 上允许「屏幕与系统音频录制」。采集器仅向识别引擎交付音频。
+
+```sh
+remote_id=$(osascript -e 'id of app "PS Remote Play"')
+./mac/start.command --app-audio "$remote_id" --police-fft
+```
+
+- **选麦克风或采集卡。** 用下面的 FFmpeg 命令查看 AVFoundation 的音频设备列表，按音频编号选择。列表命令打印设备后以错误结束属于 FFmpeg 的正常行为。默认送入引擎的是 48 kHz 双声道，单麦可用 `--channels 1`。
+
+```sh
+ffmpeg -hide_banner -f avfoundation -list_devices true -i ""
+./mac/start.command --device 0 --channels 1 --police-fft
+```
+
+- **回放本地录音。** 下面的命令按实时节奏读文件，适合复测相同片段。它只将声音送入识别器，电视或播放器另行发声。
+
+```sh
+./mac/start.command --file "/路径/游戏录音.wav" --police-fft
+```
+
+- **添加到 iPhone / iPad 主屏。** 在 Safari 的分享菜单选择「添加到主屏幕」。普通局域网 HTTP 即可看字幕；需要 HTTPS 时，传入与访问主机名匹配、且手机已信任的证书和私钥路径，例如 `./mac/start.command --cert lan.pem --key lan-key.pem --police-fft`。主屏快捷方式仍需连到运行中的 Mac。
+- **升级资源。** 安装器先在临时目录解包并检查条目、文件头及清单，随后发布整个目录。升级时可用 `--dest ~/Gamesub/packs-v2` 安装到新目录，再用 `--packs ~/Gamesub/packs-v2` 启动。旧目录可直接用于回退。有匹配版本的 NPC 对话上下文和警台频谱模板时会一起加载。
+- **网络范围。** 默认监听 Mac 的所有 IPv4 接口，局域网内能连接这个端口的设备均可观看。仅在本机试用可加 `--bind 127.0.0.1`。此版本面向可信局域网。
+
+## 警台加速与验证
+
+`--police-fft` 启用 Apple Accelerate 的批量波形对齐。引擎使用原点乘核对有可能胜出的偏移，并保留原先的归一化和错位对照。去掉该参数可切回原算法。该模式为每个识别会话按需分配约 384 KiB 的 FFT 工作区，另有 Accelerate 计划开销。实验保护范围还没有覆盖所有浮点输入的形式证明。
+
+在 M1 Pro 上，16 条发行警台模板的 992 次单候选对照，接受状态、位置、相关分和错位对照分值全部一致。常规组按模板的中位加速为 59～77 倍。在四库同时开启、同一段 65.4 秒八轨警台参考回放中，按原版／FFT／FFT／原版交替运行，单轮识别 P95 为 **89.20 → 52.22 ms（1.71 倍）**。四次均认出相同的七条，另有一条始终没有锁定。第一次原版与其他轮次有六个窗口状态差异，重复运行原版也出现了该差异。100 倍仍是优化目标。上述时长仅计原生识别步骤，用户实际看到字幕的延迟还需在电视和移动设备上同时采样。
+
+开发者可用独立构建目录运行回归，再任选发行包中的警台轨号做逐字段对比。
+
+```sh
+cmake -S mac -B mac/build/tests -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build mac/build/tests --parallel
+ctest --test-dir mac/build/tests --output-on-failure
+python3 -m unittest discover -s mac -p test_server.py
+mac/build/tests/test_police_fft resources/mac/police 412814 1051788 695912
+```

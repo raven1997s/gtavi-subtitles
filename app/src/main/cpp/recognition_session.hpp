@@ -68,6 +68,7 @@ struct StepSnapshot {
     uint32_t bg_lib_index = 0;
     uint32_t bg_track_n = 0;
     double bg_pos_sec = 0.0;
+    double pos_time = 0.0;    // Timestamp of pos_sec in the step clock, retained while coasting
 };
 
 /**
@@ -106,6 +107,10 @@ public:
         uint32_t police_lib_index,
         std::string& out_error);
     void set_police_enabled(bool enabled) noexcept;
+#ifdef GAMESUB_APPLE_ACCELERATE
+    // Configure on the recognition thread, before consuming audio.
+    void set_police_fft_enabled(bool enabled) { police_matcher_.set_fft_enabled(enabled); }
+#endif
 
     bool attach_npc_conversations(const std::string& conv_bin_path, std::string& out_error);
 
