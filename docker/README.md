@@ -1,26 +1,30 @@
 # 用 Docker 开字幕
 
-Mac、Windows 可以使用 Docker Desktop；Linux 可以使用 Docker Engine 和 Compose v2。四个识别库与通用语音模型保存在运行 Docker 的电脑上。iPhone 和 iPad 只需 Safari。
+Mac、Windows 可以使用 Docker Desktop；Linux 可以使用 Docker Engine 和 Compose v2。四个识别库与通用语音模型保存在运行 Docker 的电脑上。iPhone 和 iPad 只需 Safari。[安装 Docker](https://docs.docker.com/get-docker/)
 
-## 直接使用预构建镜像
+## 下载并启动
 
-在同一个空文件夹保存发行页上的 `compose.yaml` 和匹配 CPU 的镜像。Apple Silicon 及 ARM64 Linux 选 `gtavi-subtitles-linux-arm64.tar.gz`，Intel / AMD 电脑选 `gtavi-subtitles-linux-amd64.tar.gz`。在这个文件夹打开终端，两个命令即可启动。 [下载发行文件](https://github.com/raven1997s/gtavi-subtitles/releases)
+1. 启动电脑上的 Docker。在一个空文件夹里保存 [compose.yaml](https://github.com/raven1997s/gtavi-subtitles/releases/download/lan-1.2.0/compose.yaml)，再从下表下载适合这台电脑的镜像包，放进同一文件夹。保留压缩包的原文件名。
+2. 在这个文件夹打开终端，运行与你下载的文件对应的导入命令。
 
-```sh
-docker load -i gtavi-subtitles-linux-arm64.tar.gz
-docker compose up --no-build --pull never
-```
+   | 电脑的处理器 | 下载 | 导入命令 |
+   | --- | --- | --- |
+   | Intel 或 AMD | [下载 amd64 镜像](https://github.com/raven1997s/gtavi-subtitles/releases/download/lan-1.2.0/gtavi-subtitles-linux-amd64.tar.gz) | `docker load -i gtavi-subtitles-linux-amd64.tar.gz` |
+   | Apple M 系列或其他 ARM64 | [下载 arm64 镜像](https://github.com/raven1997s/gtavi-subtitles/releases/download/lan-1.2.0/gtavi-subtitles-linux-arm64.tar.gz) | `docker load -i gtavi-subtitles-linux-arm64.tar.gz` |
 
-Intel / AMD 将第一行文件名换成对应的 amd64 版本。首次启动会准备数据；等终端显示收音链接后，从下方第 3 步继续。
+3. 在同一个终端运行 `docker compose up --no-build --pull never`。首次启动会下载字幕资源和语音模型。等终端显示收音链接，再打开浏览器。
 
-## 从源码运行
+## 电脑收音，手机看字幕
 
-1. 下载并解压这个项目，或者运行 `git clone https://github.com/raven1997s/gtavi-subtitles.git`。在有 `compose.yaml` 的目录打开终端。
-2. 运行 `docker compose up --build`。第一次会编译 CPU 版 whisper.cpp 与四库识别引擎，再从官方来源下载两个资源 ZIP 和多语言模型。为镜像、安装过程和资源预留约 6 GiB 以上可用空间。下载中断后重新执行同一命令即可续传。已安装的四库可直接复用。
-3. 打开终端里以 `http://localhost:8765/input#` 开头的完整链接，在**宿主电脑**浏览器按开始收音并允许麦克风，保持该页打开。这个带密钥的地址用于选择声音来源，观看端使用下一步的地址。
-4. 手机连同一 Wi-Fi，用 Safari 打开 `http://电脑的局域网IP:8765/`。比如宿主机 IP 为 192.168.1.20，就打开 `http://192.168.1.20:8765/`。手机不需要麦克风权限。电脑首次出现防火墙提示时允许可信局域网访问此端口。
+1. **在运行 Docker 的电脑上**打开终端里以 `http://localhost:8765/input#` 开头的完整链接，点「开始收音」并允许使用麦克风。让麦克风能听到游戏声音，保持这个页面打开。
+2. **在手机或平板上**连到同一家庭网络，在 Safari 输入 `http://电脑的局域网IP:8765/`。例如电脑的 IP 是 `192.168.1.20`，就打开 `http://192.168.1.20:8765/`。要找这个 IP，在电脑的网络设置中查看当前 Wi-Fi 或网线连接的 IPv4 地址。电脑首次出现防火墙提示时允许可信局域网访问此端口。
 
 终端按 Ctrl+C 停止；后台启动用 `docker compose up -d`，再用 `docker compose logs -f subtitles` 查看收音链接。停止服务可运行 `docker compose down`。资源会保存在项目的 `resources/` 下。
+
+## 从源码构建
+
+1. 下载并解压这个项目，或者运行 `git clone https://github.com/raven1997s/gtavi-subtitles.git`。在有 `compose.yaml` 的目录打开终端。
+2. 运行 `docker compose up --build`。第一次会编译 CPU 版 whisper.cpp 与四库识别引擎，再从官方来源下载两个资源 ZIP 和多语言模型。为镜像、安装过程和资源预留约 6 GiB 以上可用空间。下载中断后重新执行同一命令即可续传。已安装的四库可直接复用。启动后，按上面的步骤打开收音页和字幕页。
 
 ## 已有数据和离线使用
 
