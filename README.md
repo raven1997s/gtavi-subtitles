@@ -1,38 +1,24 @@
-<div align="center">
+# GTA VI 中英字幕副屏
 
-# GTAVI Radio Subtitles · Android 离线副屏版
+把 iPad 放在电视旁，或在 iPhone 上打开 Safari，就能跟着游戏看字幕。Mac 或 Docker 主机负责收音和识别，手机和平板只需连到同一局域网。电台节目、歌曲、NPC 对话和警台播报匹配成功时显示库内中英字幕。开启本地 Whisper 后，库外对白也可显示原语种转写。
 
-**基于本地离线声学指纹识别的 GTA 6 游戏音频双语字幕 Android 副屏应用**
+| 你用的设备 | 怎么开始 |
+| --- | --- |
+| **Apple Silicon Mac / Mac mini**（macOS 13+） | 安装 GameSub LAN，点「下载四库」，选择麦克风或游戏串流应用，再点「启动字幕服务」。在 iPhone 或 iPad 上用 Safari 打开窗口里的网址。[下载 DMG](https://github.com/raven1997s/gtavi-subtitles/releases/download/lan-1.2.0/GameSub-LAN-macOS-arm64.dmg) · [图形版指南](mac/gui/README.md) |
+| **运行 Docker 的电脑**（Windows、Mac 或 Linux） | 从发行页下载 `compose.yaml` 和匹配 CPU 的镜像包，按指南导入并启动。在电脑浏览器打开终端给出的收音链接，手机打开局域网字幕网址。[下载 Docker 发行文件](https://github.com/raven1997s/gtavi-subtitles/releases/tag/lan-1.2.0) · [Docker 快速启动](docker/README.md) |
+| **Android 手机**（Android 8.0+） | 安装原版 APK，把手机放在音箱旁即可收音。电台、歌曲和 NPC 三库已内置，警台包可在 App 的「设置 → 外部扩展包」中导入。[原版 Android APK](https://github.com/cuicui-V5/gtavi-radio-zh-android/releases/tag/v1.1.1) · [下载警台包](https://github.com/cuicui-V5/gtavi-radio-zh-android/releases/tag/packs-v1.0.0) |
 
-[![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
-[![Core](https://img.shields.io/badge/Engine-C%2B%2B20%20NDK-00599C?logo=cplusplus&logoColor=white)](DEV_GUIDE.md)
-[![UI](https://img.shields.io/badge/UI-Jetpack%20Compose%20OLED-4285F4?logo=jetpackcompose&logoColor=white)](DEV_GUIDE.md)
-[![Upstream](https://img.shields.io/badge/Powered%20by-Veyra--LocalizationPlus-FF4D8D)](https://github.com/liusihang/Veyra-LocalizationPlus)
-[![GitHub Stars](https://img.shields.io/github/stars/cuicui-V5/gtavi-radio-zh-android?style=social)](https://github.com/cuicui-V5/gtavi-radio-zh-android/stargazers)
-[![GitHub Release](https://img.shields.io/github/v/release/cuicui-V5/gtavi-radio-zh-android?color=blue)](https://github.com/cuicui-V5/gtavi-radio-zh-android/releases)
+Mac 用户也可从命令行启动主机，选择麦克风、采集卡、应用声音或录音文件。Mac 与 Docker 观看端可浏览整轨字幕、微调同步，在音乐播放时展开「持续人声听写」。多人同时说话或背景音乐过响时，转写可能漏词或错词。[Mac 命令行指南](mac/README.md)
 
-</div>
+<img src="mac/docs/lan-subtitles.png" width="280" alt="警台录音回放时显示中英文台词、整轨字幕和同步控件">
 
-## 在电脑上识别，在 iPhone / iPad 上看字幕
+警台参考录音回放时的字幕页，摄于 macOS WebKit 的手机尺寸窗口。
 
-Apple Silicon Mac 用户可下载可视化 DMG；Windows、Intel Mac、Linux 和 ARM64 主机可用 Docker。首次在主机准备四库与语音模型，同一 Wi-Fi 下的手机和平板用浏览器打开字幕网址。 [下载发行版](https://github.com/raven1997s/gtavi-radio-zh-android/releases/tag/lan-1.2.0) · [Mac 图形版](mac/gui/README.md) · [Docker 快速启动](docker/README.md) · [Mac 命令行](mac/README.md)
+## 项目来源与致谢
 
-电台节目、歌曲、NPC 和警台命中时显示库内的中英字幕。开启本地 Whisper 后，未收录的对白也能显示原语种文字。游戏电台或音乐已锁定时，可展开「持续人声听写」同时查看混合音频的转写。多人重叠、背景音乐过响或算力不足时，可能漏词或错词。
+本仓库由 raven1997s 在 [cuicui-V5 的 Android 离线副屏](https://github.com/cuicui-V5/gtavi-radio-zh-android) 基础上扩展了 Mac 与 Docker 主机、警台识别加速和局域网字幕。字幕、翻译、声学指纹资源与识别思路源自 liusihang 的 Veyra-LocalizationPlus（GameSub）及其贡献者。感谢原作者整理电台节目、歌曲、NPC 对话和警台播报的双语内容。[Veyra-LocalizationPlus](https://github.com/liusihang/Veyra-LocalizationPlus) · [上游项目推荐的演示视频](https://www.bilibili.com/video/BV1fhCNzBEze/)
 
----
-
-## 💡 项目缘起与特别致谢 (Credits & Acknowledgements)
-
-> **本项目的所有核心字幕数据库、声学指纹库与识别算法灵感均源自原作者 [liusihang](https://github.com/liusihang) 的开源项目 [Veyra-LocalizationPlus](https://github.com/liusihang/Veyra-LocalizationPlus)（GameSub 插件）与 [Veyra](https://github.com/liusihang/Veyra-LocalizationPlus)！**
-
-- 📺 **灵感来源 B 站视频**：[https://www.bilibili.com/video/BV1fhCNzBEze/](https://www.bilibili.com/video/BV1fhCNzBEze/)
-- 原项目原本是为 PC 端采集卡插帧软件 **Veyra** 打造的实时游戏字幕插件。因为我不想折腾采集卡，希望直接把闲置手机放在屏幕前充当**零延迟、纯离线的副屏字幕机**，于是参考原项目的识别方案与算法思想，将引擎完整移植到了 Android 端。
-- **在此由衷感谢原作者付出的惊人工作量**：他为**数十万条乃至上百万条**游戏内音频（电台节目、电台音乐、路人 NPC 对话、以及海量警用无线电）整理了双语字幕、翻译润色并构建了极高精度的声学指纹与波形模板库——没有原作团队的底层积累，就没有这个手机副屏版！
-- 再次感谢 **Veyra** 与 **Veyra-LocalizationPlus**！如果你在 PC 上使用采集卡方案，强烈推荐直接使用原版项目。
-
----
-
-## ✨ 功能特性
+## Android 原版功能
 
 - **完全离线识别**：手机麦克风实时采集电视/音箱/手柄外放音频，本地 `C++20 NDK` 引擎毫秒级检索，**无需 PC 串流、无需联网、无云端 ASR 费用**。
 - **四库同步覆盖 + 双域前景叠加**：
@@ -54,7 +40,7 @@ Apple Silicon Mac 用户可下载可视化 DMG；Windows、Intel Mac、Linux 和
 
 ---
 
-## ⚠️ 识别效果说明与交流反馈
+## Android 收音效果与反馈
 
 由于本方案采用**手机麦克风实时收音**（而非采集卡/电脑内录的纯数字音频流），实际识别准确率与响应速度会受到多种物理条件的影响：
 - **外放音量大小**（特别是手柄扬声器声音较小时）
@@ -68,9 +54,9 @@ Apple Silicon Mac 用户可下载可视化 DMG；Windows、Intel Mac、Linux 和
 
 ---
 
-## 📥 下载与使用引导 (Releases)
+## Android 安装与资源下载
 
-本项目的 **[Releases 页面](https://github.com/cuicui-V5/gtavi-radio-zh-android/releases)** 分为 **APK 安装包** 与 **资源包** 两个独立发布版本，请按需下载：
+Android 上游的 **[Releases 页面](https://github.com/cuicui-V5/gtavi-radio-zh-android/releases)** 分为 **APK 安装包** 与 **资源包** 两个独立发布版本，请按需下载：
 
 > **国内网盘分流下载（夸克网盘）**
 > - **链接**：[https://pan.quark.cn/s/598e614c31fb?pwd=cjbY](https://pan.quark.cn/s/598e614c31fb?pwd=cjbY)
@@ -88,20 +74,20 @@ Apple Silicon Mac 用户可下载可视化 DMG；Windows、Intel Mac、Linux 和
 
 ---
 
-## 🚀 二次开发与快速构建教程
+## 从源码构建 Android 版
 
 > 完整的 C++20 引擎架构、二进制格式（`GSFPIDX1` / `WVT1` / `SPF1`）、JNI 协议及调试踩坑记录，请直接查阅 **[开发技术文档 DEV_GUIDE.md](DEV_GUIDE.md)**（专为开发者与 AI 助手编写）。
 
-为了保持 Git 仓库轻量（`< 150 KB`），所有大型二进制指纹库与字幕数据库（`*.bin` / `*.sqlite` / `resources/`）均**未提交到 Git**。
+为了保持 Git 仓库轻量，所有大型二进制指纹库与字幕数据库（`*.bin` / `*.sqlite` / `resources/`）均**未提交到 Git**。
 
 ### 1. 克隆仓库并下载资源包
 
 1. 克隆本项目代码：
    ```bash
-   git clone https://github.com/cuicui-V5/gtavi-radio-zh-android.git
-   cd gtavi-radio-zh-android
+   git clone https://github.com/raven1997s/gtavi-subtitles.git
+   cd gtavi-subtitles
    ```
-2. 前往本项目的 **[Releases 页面](https://github.com/cuicui-V5/gtavi-radio-zh-android/releases)** 下载预构建资源包 `base_packs.zip`（包含 `radio`、`music`、`npc`），解压到仓库根目录的 `resources/` 文件夹下，保证目录结构如下：
+2. 前往上游的 **[四库资源页](https://github.com/cuicui-V5/gtavi-radio-zh-android/releases/tag/packs-v1.0.0)** 下载预构建资源包 `base_packs.zip`（包含 `radio`、`music`、`npc`），解压到仓库根目录的 `resources/` 文件夹下，保证目录结构如下：
    ```text
    resources/
    └── apk_assets/
@@ -134,14 +120,6 @@ adb install -r --user 0 app/build/outputs/apk/debug/app-debug.apk
 ```
 
 如需启用**警用电台 (`police`)**，从 Releases 下载 `police_pack.zip` 拷入手机后，在 App 右上角 **设置 → 外部扩展包** 中选择该 `.zip` 导入即可。
-
----
-
-## ⭐ Star 统计
-
-如果这个副屏移植项目帮到了你，欢迎点个 **Star** 支持一下（也别忘了去给原作者的 [Veyra-LocalizationPlus](https://github.com/liusihang/Veyra-LocalizationPlus) 点个 Star！）：
-
-[![Star History Chart](https://api.star-history.com/svg?repos=cuicui-V5/gtavi-radio-zh-android&type=Date)](https://star-history.com/#cuicui-V5/gtavi-radio-zh-android&Date)
 
 ---
 

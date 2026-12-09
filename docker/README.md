@@ -4,7 +4,7 @@ Mac、Windows 可以使用 Docker Desktop；Linux 可以使用 Docker Engine 和
 
 ## 直接使用预构建镜像
 
-在同一个空文件夹保存发行页上的 `compose.yaml` 和匹配 CPU 的镜像。Apple Silicon 及 ARM64 Linux 选 `gtavi-subtitles-linux-arm64.tar.gz`，Intel / AMD 电脑选 `gtavi-subtitles-linux-amd64.tar.gz`。在这个文件夹打开终端，两个命令即可启动。 [下载发行文件](https://github.com/raven1997s/gtavi-radio-zh-android/releases)
+在同一个空文件夹保存发行页上的 `compose.yaml` 和匹配 CPU 的镜像。Apple Silicon 及 ARM64 Linux 选 `gtavi-subtitles-linux-arm64.tar.gz`，Intel / AMD 电脑选 `gtavi-subtitles-linux-amd64.tar.gz`。在这个文件夹打开终端，两个命令即可启动。 [下载发行文件](https://github.com/raven1997s/gtavi-subtitles/releases)
 
 ```sh
 docker load -i gtavi-subtitles-linux-arm64.tar.gz
@@ -15,7 +15,7 @@ Intel / AMD 将第一行文件名换成对应的 amd64 版本。首次启动会�
 
 ## 从源码运行
 
-1. 下载并解压这个项目，或者运行 `git clone https://github.com/raven1997s/gtavi-radio-zh-android.git`。在有 `compose.yaml` 的目录打开终端。
+1. 下载并解压这个项目，或者运行 `git clone https://github.com/raven1997s/gtavi-subtitles.git`。在有 `compose.yaml` 的目录打开终端。
 2. 运行 `docker compose up --build`。第一次会编译 CPU 版 whisper.cpp 与四库识别引擎，再从官方来源下载两个资源 ZIP 和多语言模型。为镜像、安装过程和资源预留约 6 GiB 以上可用空间。下载中断后重新执行同一命令即可续传。已安装的四库可直接复用。
 3. 打开终端里以 `http://localhost:8765/input#` 开头的完整链接，在**宿主电脑**浏览器按开始收音并允许麦克风，保持该页打开。这个带密钥的地址用于选择声音来源，观看端使用下一步的地址。
 4. 手机连同一 Wi-Fi，用 Safari 打开 `http://电脑的局域网IP:8765/`。比如宿主机 IP 为 192.168.1.20，就打开 `http://192.168.1.20:8765/`。手机不需要麦克风权限。电脑首次出现防火墙提示时允许可信局域网访问此端口。

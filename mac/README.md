@@ -10,8 +10,8 @@ Mac mini 或 Mac 读取游戏声音，在本机识别电台节目、歌曲、NPC
 
 ```sh
 brew install cmake ffmpeg python
-git clone https://github.com/raven1997s/gtavi-radio-zh-android.git
-cd gtavi-radio-zh-android
+git clone https://github.com/raven1997s/gtavi-subtitles.git
+cd gtavi-subtitles
 ```
 
 从原项目的资源发行页下载 `base_packs.zip` 和 `police_pack.zip` 到「下载」目录，保留 ZIP。两个文件合计约 2.01 GiB，展开后另占约 2.24 GiB。 [下载四库资源](https://github.com/cuicui-V5/gtavi-radio-zh-android/releases/tag/packs-v1.0.0)
