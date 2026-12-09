@@ -107,7 +107,7 @@ public:
         uint32_t police_lib_index,
         std::string& out_error);
     void set_police_enabled(bool enabled) noexcept;
-#ifdef GAMESUB_APPLE_ACCELERATE
+#ifdef GAMESUB_POLICE_FFT
     // Configure on the recognition thread, before consuming audio.
     void set_police_fft_enabled(bool enabled) { police_matcher_.set_fft_enabled(enabled); }
 #endif

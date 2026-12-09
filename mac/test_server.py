@@ -5,7 +5,8 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from install_packs import install
-from server import Feed, blank, read_track
+from browser_input import BrowserInput
+from server import Feed, SpeechTimeline, blank, read_track
 
 
 class SubtitleTest(unittest.TestCase):
@@ -34,6 +35,34 @@ class SubtitleTest(unittest.TestCase):
         feed.publish(track)
         self.assertEqual(feed.next(version, epoch)[2]["cues"], track["cues"])
         self.assertEqual(feed.next(-1, -1)[2]["cues"], track["cues"])
+
+    def test_speech_waits_for_engine_and_library_wins(self):
+        feed = Feed()
+        secondary = Feed()
+        speech = SpeechTimeline(feed, secondary)
+        speech.caption(0, 2, "dialogue")
+        self.assertEqual(feed.state["status"], "listening")
+        speech.advance({"time": 1, "locked": True})
+        self.assertEqual(secondary.state["src"], "dialogue")
+        speech.advance({"time": 2, "locked": False})
+        self.assertEqual(feed.state["status"], "listening")
+        speech.caption(2, 3, "another line")
+        speech.advance({"time": 3, "locked": False})
+        self.assertEqual(feed.state["src"], "another line")
+
+    def test_recording_has_one_owner_and_ordered_pcm(self):
+        source = BrowserInput(2)
+        first = source.start()
+        with self.assertRaises(ValueError):
+            source.start()
+        first.append(0, bytes(8))
+        with self.assertRaises(ValueError):
+            first.append(0, bytes(8))
+        first.close()
+        self.assertEqual(first.read(100), bytes(8))
+        self.assertEqual(first.read(100), b"")
+        source.release(first)
+        self.assertNotEqual(source.start().id, first.id)
 
     def test_partial_pack_install_is_discarded(self):
         with tempfile.TemporaryDirectory() as parent:

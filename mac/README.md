@@ -2,6 +2,8 @@
 
 Mac mini 或 Mac 读取游戏声音，在本机识别电台节目、歌曲、NPC 对话和警台播报。同一 Wi-Fi 下的苹果设备用 Safari 看中英字幕，可以浏览整轨、调整字幕快慢。手机只接收字幕和时间位置，四个资源库放在 Mac 上。
 
+图形化操作可直接使用 Mac 安装包；Windows / Linux 或 Docker Desktop 用户参见 Docker 版。[Mac 图形版](gui/README.md) · [Docker 版](../docker/README.md)
+
 ## 第一次启动
 
 在 Mac 的终端运行。需要 Xcode Command Line Tools、Python 3.9+、CMake 3.22+；麦克风和文件回放使用 FFmpeg。若尚未安装 Apple 编译工具，先运行 `xcode-select --install` 并完成系统安装。已安装 Homebrew 的机器可这样准备依赖。
@@ -52,6 +54,10 @@ ffmpeg -hide_banner -f avfoundation -list_devices true -i ""
 - **添加到 iPhone / iPad 主屏。** 在 Safari 的分享菜单选择「添加到主屏幕」。普通局域网 HTTP 即可看字幕；需要 HTTPS 时，传入与访问主机名匹配、且手机已信任的证书和私钥路径，例如 `./mac/start.command --cert lan.pem --key lan-key.pem --police-fft`。主屏快捷方式仍需连到运行中的 Mac。
 - **升级资源。** 安装器先在临时目录解包并检查条目、文件头及清单，随后发布整个目录。升级时可用 `--dest ~/Gamesub/packs-v2` 安装到新目录，再用 `--packs ~/Gamesub/packs-v2` 启动。旧目录可直接用于回退。有匹配版本的 NPC 对话上下文和警台频谱模板时会一起加载。
 - **网络范围。** 默认监听 Mac 的所有 IPv4 接口，局域网内能连接这个端口的设备均可观看。仅在本机试用可加 `--bind 127.0.0.1`。此版本面向可信局域网。
+
+## 四库外的人声
+
+原生命令行可通过 `--asr-model /路径/ggml-base-q5_1.bin` 开启本地 Whisper，`--whisper-cli` 可指定程序。图形版和 Docker 可自动准备模型。未命中四库时，清晰对白以原语种显示；展开「持续人声听写」还可在音乐或电台锁定期间单独查看听写结果。手动调节「字幕同步」用于已有音轨的字幕时间轴。通用转写需要积累一段声音，推理延迟和识别率取决于主机和混音。
 
 ## 警台加速与验证
 

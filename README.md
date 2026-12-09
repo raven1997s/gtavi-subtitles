@@ -13,7 +13,11 @@
 
 </div>
 
-**Mac mini / Mac + iPhone / iPad 局域网四库版**已支持在 Mac 识别游戏声音、向 Safari 推送中英字幕，可选警台 FFT 加速。[安装与使用](mac/README.md)
+## 在电脑上识别，在 iPhone / iPad 上看字幕
+
+Apple Silicon Mac 用户可下载可视化 DMG；Windows、Intel Mac、Linux 和 ARM64 主机可用 Docker。首次在主机准备四库与语音模型，同一 Wi-Fi 下的手机和平板用浏览器打开字幕网址。 [下载发行版](https://github.com/raven1997s/gtavi-radio-zh-android/releases/tag/lan-1.2.0) · [Mac 图形版](mac/gui/README.md) · [Docker 快速启动](docker/README.md) · [Mac 命令行](mac/README.md)
+
+电台节目、歌曲、NPC 和警台命中时显示库内的中英字幕。开启本地 Whisper 后，未收录的对白也能显示原语种文字。游戏电台或音乐已锁定时，可展开「持续人声听写」同时查看混合音频的转写。多人重叠、背景音乐过响或算力不足时，可能漏词或错词。
 
 ---
 

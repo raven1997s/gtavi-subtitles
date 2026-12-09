@@ -12,6 +12,7 @@ let lastCue;
 let timer;
 let anchorExpiry;
 let offset = 0;
+let wakeLock;
 const offsetKey = "gtavi-subtitle-offset-ms";
 
 function put(id, value) {
@@ -19,7 +20,20 @@ function put(id, value) {
   if (node.textContent !== value) node.textContent = value;
 }
 
-function idle(title, detail, connection, online) {
+function setMode(mode) {
+  const transcribing = mode === "transcribing";
+  el("viewer").classList.toggle("is-transcribing", transcribing);
+  document.body.classList.toggle("is-transcribing", transcribing);
+}
+
+function setConnection(text, status) {
+  const conn = el("connection");
+  if (conn.lastElementChild.textContent !== text) conn.lastElementChild.textContent = text;
+  conn.classList.toggle("online", status === "online");
+  conn.classList.toggle("transcribing", status === "transcribing");
+}
+
+function clearTrackState() {
   clearTimeout(timer);
   clearTimeout(anchorExpiry);
   trackKey = "";
@@ -29,16 +43,28 @@ function idle(title, detail, connection, online) {
   el("cue-list").replaceChildren();
   el("transcript").hidden = true;
   el("transcript").open = false;
-  el("captions").hidden = true;
-  el("metadata").hidden = true;
-  el("idle").hidden = false;
+}
+
+function clearCaptions() {
   put("zh", "");
   put("src", "");
   put("speaker", "");
+  el("speaker").hidden = true;
+}
+
+function idle(title, detail, connection, online) {
+  clearTrackState();
+  clearCaptions();
+  setMode("idle");
+  put("library", "");
+  put("title", "");
+  el("captions").hidden = true;
+  el("transcribing-wait").hidden = true;
+  el("metadata").hidden = true;
+  el("idle").hidden = false;
   put("idle-title", title);
   put("idle-detail", detail);
-  el("connection").lastElementChild.textContent = connection;
-  el("connection").classList.toggle("online", online);
+  setConnection(connection, online ? "online" : "offline");
 }
 
 // Keep the same overlapping-cue and gap behavior as SubtitleRepository.
@@ -109,14 +135,38 @@ function fillTranscript() {
 }
 
 function update(state) {
+  if (!state || typeof state !== "object") {
+    idle("等待识别结果", "未能读取 主机的字幕状态。", "等待同步", false);
+    return;
+  }
+  if (state.status === "transcribing") {
+    clearTrackState();
+    setMode("transcribing");
+    const zh = typeof state.zh === "string" && state.zh.trim() ? state.zh : "";
+    const src = typeof state.src === "string" && state.src.trim() ? state.src : "";
+    const message = typeof state.message === "string" ? state.message.trim() : "";
+    const hasText = Boolean(zh || src);
+    put("library", "通用语音");
+    put("title", message);
+    put("speaker", "");
+    el("speaker").hidden = true;
+    put("zh", zh);
+    put("src", src);
+    el("idle").hidden = true;
+    el("metadata").hidden = false;
+    el("captions").hidden = !hasText;
+    el("transcribing-wait").hidden = hasText;
+    setConnection("识别中", "transcribing");
+    return;
+  }
   if (state.status !== "locked") {
-    if (state.status === "error") idle("Mac 识别服务异常", state.message || "", "主机异常", false);
+    if (state.status === "error") idle("主机识别服务异常", state.message || "", "主机异常", false);
     else if (state.status === "ended") idle("收音已结束", state.message || "", "已结束", false);
-    else idle("等待游戏声音", state.message || "Mac 正在监听，识别后将自动显示双语字幕。", "监听中", true);
+    else idle("等待游戏声音", state.message || "主机正在监听，识别后将自动显示双语字幕。", "监听中", true);
     return;
   }
   if (!Object.hasOwn(names, state.lib) || !(state.track > 0) || !Number.isFinite(state.pos)) {
-    idle("等待识别结果", "Mac 的字幕状态暂不可用。", "等待同步", false);
+    idle("等待识别结果", "主机的字幕状态暂不可用。", "等待同步", false);
     return;
   }
   const key = state.lib + "/" + state.track;
@@ -130,16 +180,17 @@ function update(state) {
     cues = state.cues;
     lastCue = undefined;
     lastPos = -Infinity;
+    setMode("locked");
     put("library", names[state.lib]);
     const title = (state.title || "").trim();
     put("title", title === names[state.lib] ? "" : title);
     el("idle").hidden = true;
+    el("transcribing-wait").hidden = true;
     el("captions").hidden = false;
     el("metadata").hidden = false;
     el("transcript").hidden = !cues.length;
     if (!cues.length) el("transcript").open = false;
-    el("connection").lastElementChild.textContent = "已锁定";
-    el("connection").classList.add("online");
+    setConnection("已锁定", "online");
   }
   // A silent Wi-Fi drop may precede EventSource.onerror by many seconds.
   clearTimeout(anchorExpiry);
@@ -152,7 +203,7 @@ function update(state) {
 
 function connect() {
   source?.close();
-  idle("正在连接 Mac", "", "连接中", false);
+  idle("正在连接主机", "", "连接中", false);
   source = new EventSource("/events");
   const stream = source;
   stream.addEventListener("state", (e) => {
@@ -160,11 +211,11 @@ function connect() {
     try {
       update(JSON.parse(e.data));
     } catch {
-      idle("等待识别结果", "未能读取 Mac 的字幕状态。", "等待同步", false);
+      idle("等待识别结果", "未能读取 主机的字幕状态。", "等待同步", false);
     }
   });
   stream.onerror = () => {
-    if (source === stream) idle("与 Mac 的连接中断", "请确认 Mac 服务仍在运行，并连接同一局域网。页面会自动重连。", "重连中", false);
+    if (source === stream) idle("与主机的连接中断", "请确认 主机服务仍在运行，并连接同一局域网。页面会自动重连。", "重连中", false);
   };
 }
 
@@ -184,15 +235,50 @@ function saveOffset() {
   try { localStorage.setItem(offsetKey, String(offset)); } catch { /* A session-only offset still works. */ }
 }
 el("offset").addEventListener("change", saveOffset);
+el("nudge-back").addEventListener("click", () => { setOffset(offset - 100); saveOffset(); });
+el("nudge-forward").addEventListener("click", () => { setOffset(offset + 100); saveOffset(); });
 el("reset").addEventListener("click", () => { setOffset(0); saveOffset(); });
 el("transcript").addEventListener("toggle", fillTranscript);
+
+async function requestWakeLock() {
+  if (document.hidden || !("wakeLock" in navigator) || wakeLock) return;
+  try {
+    wakeLock = await navigator.wakeLock.request("screen");
+    wakeLock.addEventListener("release", () => { wakeLock = undefined; });
+  } catch { /* Battery saver or unsupported Safari contexts can deny wake lock silently. */ }
+}
+
 function followVisibility() {
   if (document.hidden) {
     source?.close();
     source = undefined;
-    idle("正在连接 Mac", "", "连接中", false);
-  } else if (!source) connect();
+    idle("正在连接主机", "", "连接中", false);
+  } else {
+    if (!source) connect();
+    requestWakeLock();
+  }
 }
 document.addEventListener("visibilitychange", followVisibility);
 window.addEventListener("pageshow", (e) => { if (e.persisted) connect(); });
 followVisibility();
+
+let speechSource;
+let speechExpiry;
+function followSpeech() {
+  speechSource?.close();
+  speechSource = undefined;
+  clearTimeout(speechExpiry);
+  put("heard", "等待人声");
+  if (!el("speech-panel").open || document.hidden) return;
+  const stream = speechSource = new EventSource("/speech-events");
+  stream.addEventListener("state", (e) => {
+    if (speechSource !== stream) return;
+    const state = JSON.parse(e.data);
+    clearTimeout(speechExpiry);
+    put("heard", state.src || state.message || "等待人声");
+    if (state.src) speechExpiry = setTimeout(() => put("heard", "等待人声"), 5500);
+  });
+  stream.onerror = () => { if (speechSource === stream) put("heard", "正在重新连接主机"); };
+}
+el("speech-panel").addEventListener("toggle", followSpeech);
+document.addEventListener("visibilitychange", followSpeech);

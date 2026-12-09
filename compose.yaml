@@ -1,0 +1,12 @@
+services:
+  subtitles:
+    image: ${SUBTITLE_IMAGE:-ghcr.io/raven1997s/gtavi-radio-zh-android:lan-1.2.0}
+    build: .
+    init: true
+    ports:
+      - "8765:8765"
+    environment:
+      SUBTITLE_ASR: ${SUBTITLE_ASR:-1}
+    volumes:
+      - ${SUBTITLE_DATA:-./resources}:/data
+      - ${SUBTITLE_MEDIA:-./media}:/media:ro

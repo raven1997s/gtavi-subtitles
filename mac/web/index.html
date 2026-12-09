@@ -15,18 +15,25 @@
   <title>GTA VI · 电台字幕</title>
 </head>
 <body>
-  <div class="viewer">
+  <div id="viewer" class="viewer">
     <header>
-      <div class="brand"><img src="/icon-180.png" alt="" width="36" height="36"><h1>GTA VI <span>电台字幕</span></h1></div>
-      <div id="connection" role="status"><i></i><span>连接中</span></div>
+      <div class="brand">
+        <img src="/icon-180.png" alt="" width="36" height="36">
+        <h1>GTA VI <span>电台字幕</span></h1>
+      </div>
+      <div id="connection" role="status" aria-live="polite"><i aria-hidden="true"></i><span>连接中</span></div>
     </header>
     <main>
       <div class="stage">
-        <div id="metadata" hidden><b id="library"></b><span id="title"></span></div>
+        <div id="metadata" hidden>
+          <b id="library"></b>
+          <span id="title"></span>
+        </div>
         <div id="idle">
-          <h2 id="idle-title">正在连接 Mac</h2>
+          <h2 id="idle-title">正在连接主机</h2>
           <p id="idle-detail"></p>
         </div>
+        <p id="transcribing-wait" hidden><i aria-hidden="true"></i><span>等待语音内容…</span></p>
         <div id="captions" aria-live="polite" aria-atomic="true" hidden>
           <span id="speaker" hidden></span>
           <p id="zh"></p>
@@ -38,13 +45,23 @@
           <summary>整轨字幕</summary>
           <ol id="cue-list" tabindex="0" aria-label="整轨字幕"></ol>
         </details>
+        <details id="speech-panel">
+          <summary>持续人声听写</summary>
+          <p id="heard" aria-live="polite" aria-atomic="true">等待人声</p>
+        </details>
         <details id="sync">
           <summary>字幕同步</summary>
           <div class="settings">
             <label for="offset">显示偏移 <output id="offset-value" for="offset">0 ms</output></label>
             <input id="offset" type="range" min="-2000" max="2000" step="50" value="0">
             <div class="legend"><span>延后 2 秒</span><span>提前 2 秒</span></div>
-            <button id="reset" type="button">恢复默认</button>
+            <div class="sync-actions">
+              <div class="nudge-group" role="group" aria-label="微调偏移">
+                <button id="nudge-back" type="button" aria-label="延后 100 毫秒">−100 ms</button>
+                <button id="nudge-forward" type="button" aria-label="提前 100 毫秒">+100 ms</button>
+              </div>
+              <button id="reset" type="button">恢复默认</button>
+            </div>
           </div>
         </details>
       </div>

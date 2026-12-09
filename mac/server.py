@@ -4,6 +4,7 @@ from contextlib import ExitStack, closing
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import secrets
 import shutil
 import signal
 import socket
@@ -14,6 +15,8 @@ import sys
 import threading
 import time
 from urllib.parse import urlsplit
+
+from browser_input import BrowserInput
 
 HERE = Path(__file__).resolve().parent
 LIBRARIES = ("radio", "music", "npc", "police")
@@ -64,6 +67,8 @@ class Feed:
         with self.changed:
             self.changed.wait_for(lambda: self.version != version, timeout=1.0)
             age = time.monotonic() - self.updated
+            if self.state["status"] == "transcribing" and age > 5:
+                return self.version, -1, blank("listening")
             if self.state["status"] == "locked" and age > 2:
                 return self.version, -1, blank("listening", "等待主机音频")
             if version == self.version:
@@ -78,6 +83,8 @@ class Feed:
 
 class SubtitleServer(ThreadingHTTPServer):
     tls = None
+    input = None
+    speech = None
 
     def finish_request(self, request, address):
         request.settimeout(10)
@@ -95,9 +102,48 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def do_POST(self):
+        source = self.server.input
+        if not source or not secrets.compare_digest(self.headers.get("Authorization", ""), "Bearer " + source.token):
+            self.send_error(403)
+            return
+        try:
+            action = urlsplit(self.path).path
+            length = int(self.headers.get("Content-Length", "0"))
+            if action == "/input/start" and length == 0:
+                rec = source.start()
+                body = json.dumps({"session": rec.id, "channels": rec.channels}).encode()
+            else:
+                rec = source.current
+                if rec is None or self.headers.get("X-Session") != rec.id:
+                    raise ValueError("请重新开始收音")
+                if action == "/input/stop" and length == 0:
+                    rec.close()
+                elif action == "/input/pcm" and 0 < length <= 48000 and length % (rec.channels * 2) == 0:
+                    data = self.rfile.read(length)
+                    if len(data) != length:
+                        raise ValueError("音频数据不完整")
+                    rec.append(int(self.headers.get("X-Sequence", "-1")), data)
+                else:
+                    raise ValueError("音频请求无效")
+                body = b""
+            code = 200
+        except (ValueError, OSError) as err:
+            body, code = str(err).encode(), 409
+        self.send_response(code)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         path = urlsplit(self.path).path
-        if path == "/events":
+        if path in ("/events", "/speech-events"):
+            stream = self.server.feed if path == "/events" else self.server.speech
+            if stream is None:
+                self.send_error(404)
+                return
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -106,7 +152,7 @@ class Handler(BaseHTTPRequestHandler):
             self.connection.settimeout(10)
             try:
                 while True:
-                    version, epoch, state = self.server.feed.next(version, epoch)
+                    version, epoch, state = stream.next(version, epoch)
                     if state is None:
                         body = b": heartbeat\n\n"
                     else:
@@ -119,7 +165,11 @@ class Handler(BaseHTTPRequestHandler):
         name = "index.html" if path == "/" else path[1:]
         media = {".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript",
                  ".webmanifest": "application/manifest+json", ".png": "image/png", ".svg": "image/svg+xml"}
-        f = WEB / name
+        if self.server.input and path in ("/input", "/input/", "/input/control.js", "/input/pcm.js"):
+            name = path.rsplit("/", 1)[-1] if path.endswith(".js") else "index.html"
+            f = HERE / "input" / name
+        else:
+            f = WEB / name
         if "/" in name or f.suffix not in media or not f.is_file() or f.is_symlink():
             self.send_error(404)
             return
@@ -143,7 +193,42 @@ def stop_child(child):
             child.wait()
 
 
-def run_audio(args, feed):
+class SpeechTimeline:
+    """Publish ASR only after the four-library engine has examined the same audio."""
+    def __init__(self, feed, speech=None):
+        self.feed = feed
+        self.speech = speech
+        self.lock = threading.Lock()
+        self.time = 0.0
+        self.last_locked = -1.0
+        self.pending = None
+
+    def caption(self, start, end, text):
+        with self.lock:
+            if self.speech is not None and text.strip():
+                self.speech.publish(dict(blank("transcribing"), src=text.strip(), zh=""))
+            self.pending = (start, end, text)
+            self._flush()
+
+    def advance(self, event):
+        with self.lock:
+            self.time = event["time"]
+            if event["locked"]:
+                self.last_locked = self.time
+            self._flush()
+
+    def _flush(self):
+        if not self.pending:
+            return
+        start, end, text = self.pending
+        if self.time + 0.001 < end:
+            return
+        self.pending = None
+        if start >= self.last_locked and self.time - end <= 15 and text.strip():
+            self.feed.publish(dict(blank("transcribing"), src=text.strip(), zh=""))
+
+
+def run_audio(args, feed, recording=None, speech=None):
     with ExitStack() as stack:
         dbs = {}
         for lib in LIBRARIES:
@@ -153,31 +238,77 @@ def run_audio(args, feed):
         if args.police_fft:
             cmd.append("--police-fft")
         engine = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-        stack.callback(stop_child, engine)
         stack.callback(engine.stdin.close)
         stack.callback(engine.stdout.close)
+        stack.callback(stop_child, engine)
         first = engine.stdout.readline()
         if not first or not json.loads(first).get("ready"):
             raise RuntimeError("四库引擎启动失败，请检查终端诊断和资源版本。")
-        if args.app_audio:
+        timeline = SpeechTimeline(feed, speech)
+        worker = None
+        if args.asr_model:
+            from asr import SpeechFallback
+            worker = SpeechFallback(model=args.asr_model, channels=args.channels, on_caption=timeline.caption,
+                                    executable=args.whisper_cli, language=args.asr_language)
+            stack.callback(worker.close)
+        capture = None
+        stream = None
+        if recording:
+            stream = recording
+            stack.callback(recording.close)
+        elif args.pcm_stdin:
+            stream = sys.stdin.buffer
+        elif args.app_audio:
             capture_cmd = [str(HERE / "build" / "AppAudio"), args.app_audio]
         else:
             source = (["-re", "-i", str(args.file)] if args.file else
                       ["-f", "avfoundation", "-i", ":" + args.device])
             capture_cmd = [args.ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", *source,
                            "-map", "0:a:0", "-ar", "48000", "-ac", str(args.channels), "-f", "s16le", "pipe:1"]
-        capture = subprocess.Popen(capture_cmd, stdout=engine.stdin)
-        stack.callback(stop_child, capture)
-        engine.stdin.close()
+        if stream is None:
+            capture = subprocess.Popen(capture_cmd, stdout=subprocess.PIPE if worker else engine.stdin)
+            if worker:
+                stream = capture.stdout
+                stack.callback(stream.close)
+            stack.callback(stop_child, capture)
+        pump_errors = []
+        if stream is None:
+            engine.stdin.close()
+        else:
+            def pump():
+                try:
+                    while True:
+                        block = stream.read(4800 * args.channels * 2)
+                        if not block:
+                            break
+                        engine.stdin.write(block)
+                        engine.stdin.flush()
+                        if worker:
+                            worker.push(block)
+                except (OSError, ValueError, RuntimeError) as err:
+                    pump_errors.append(err)
+                finally:
+                    try:
+                        engine.stdin.close()
+                    except OSError:
+                        pass
+            feeder = threading.Thread(target=pump, daemon=True)
+            feeder.start()
         feed.publish(blank("listening"))
         last_key = None
+        warned = False
         for line in engine.stdout:
             event = json.loads(line)
             if not event["locked"]:
-                if last_key is not None:
+                if worker and worker.error and not warned:
+                    feed.publish(blank("listening", "通用语音转写已停止，请检查主机日志。四库仍在监听。"))
+                    warned = True
+                elif last_key is not None:
                     feed.publish(blank("listening"))
                 last_key = None
+                timeline.advance(event)
                 continue
+            timeline.advance(event)
             lib, track = key = (event["lib"], event["track"])
             received = time.monotonic()
             if key != last_key:
@@ -190,7 +321,15 @@ def run_audio(args, feed):
                               title=title, cues=cues))
         if engine.wait() != 0:
             raise RuntimeError("识别引擎异常退出，请查看上方诊断。")
-        if capture.wait(timeout=3) or not args.file:
+        if stream is not None:
+            feeder.join(timeout=1)
+        if pump_errors:
+            raise RuntimeError(f"音频流中断：{pump_errors[0]}")
+        if worker:
+            worker.finish()
+            if feed.state["status"] == "transcribing":
+                time.sleep(max(0, 3 - (time.monotonic() - feed.updated)))
+        if capture and (capture.wait(timeout=3) or not args.file):
             raise RuntimeError("音频输入已中断，请检查输入设备、权限或音频文件后重新启动。")
 
 
@@ -199,9 +338,14 @@ def main():
     parser.add_argument("--packs", type=Path, default=HERE.parent / "resources" / "mac")
     parser.add_argument("--engine", type=Path, default=HERE / "build" / "recognize")
     source = parser.add_mutually_exclusive_group()
+    source.add_argument("--browser-input", action="store_true", help="在宿主浏览器中授权麦克风")
+    source.add_argument("--pcm-stdin", action="store_true", help="从标准输入读取 48 kHz PCM16LE")
     source.add_argument("--file", type=Path, help="实时回放本地音视频作为识别输入")
     source.add_argument("--app-audio", metavar="BUNDLE_ID", help="采集正在运行的 Mac 应用声音（macOS 13+）")
     source.add_argument("--device", default="default", help="Mac 输入设备名称或编号")
+    parser.add_argument("--asr-model", type=Path, help="启用库外人声转写所用的 whisper.cpp 模型")
+    parser.add_argument("--whisper-cli", default="whisper-cli", help="whisper.cpp 可执行程序")
+    parser.add_argument("--asr-language", default="auto", help="语种代码，默认自动识别")
     parser.add_argument("--channels", type=int, choices=range(1, 5), default=2)
     parser.add_argument("--police-fft", action="store_true", help="启用 Mac 警台 FFT 复核")
     parser.add_argument("--bind", default="0.0.0.0")
@@ -216,15 +360,20 @@ def main():
         parser.error("应用音频采集使用双声道，请使用 --channels 2")
     if args.app_audio and not (HERE / "build" / "AppAudio").is_file():
         parser.error("请用 mac/start.command --app-audio 构建并启动")
-    if not args.app_audio and not args.ffmpeg:
+    if not (args.app_audio or args.pcm_stdin or args.browser_input) and not args.ffmpeg:
         parser.error("请先安装 ffmpeg（brew install ffmpeg）")
     if not args.engine.is_file():
         parser.error("请通过 mac/start.command 构建并启动")
     if args.file and not args.file.is_file():
         parser.error("找不到音频文件")
+    if args.asr_model and (not args.asr_model.is_file() or not shutil.which(args.whisper_cli)):
+        parser.error("转写需要可读的 whisper.cpp 模型和 whisper-cli 可执行程序")
     feed = Feed()
     with SubtitleServer((args.bind, args.port), Handler) as http:
         http.feed = feed
+        http.speech = Feed()
+        speech_idle = blank("listening", "等待人声" if args.asr_model else "主机未启用通用人声转写")
+        http.speech.publish(speech_idle)
         if args.cert:
             tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             tls.load_cert_chain(args.cert, args.key)
@@ -235,11 +384,26 @@ def main():
                 host = subprocess.check_output(["scutil", "--get", "LocalHostName"], text=True).strip() + ".local"
             except (OSError, subprocess.CalledProcessError):
                 host = socket.gethostname()
+        if args.browser_input and args.bind == "0.0.0.0" and sys.platform.startswith("linux"):
+            host = "<运行 Docker 的电脑局域网 IP>"
         print(f"同一局域网打开 {'https' if args.cert else 'http'}://{host}:{http.server_port}/", flush=True)
         serving = threading.Thread(target=http.serve_forever, daemon=True)
         serving.start()
         try:
-            run_audio(args, feed)
+            if args.browser_input:
+                http.input = BrowserInput(args.channels)
+                proto = "https" if args.cert else "http"
+                print(f"在主机浏览器开始收音：{proto}://localhost:{http.server_port}/input#{http.input.token}", flush=True)
+                while True:
+                    feed.publish(blank("listening", "等待主机浏览器开始收音"))
+                    recording = http.input.wait()
+                    try:
+                        run_audio(args, feed, recording, http.speech)
+                    finally:
+                        http.input.release(recording)
+                        http.speech.publish(speech_idle)
+            run_audio(args, feed, speech=http.speech)
+            http.speech.publish(blank("ended", "收音已结束"))
             feed.publish(blank("ended", "回放结束"))
             print("回放结束，按 Ctrl+C 关闭服务。", flush=True)
             serving.join()

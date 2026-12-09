@@ -128,7 +128,7 @@ public:
     static constexpr int kRate = 11025;
 
     PoliceMatcher();
-#ifdef GAMESUB_APPLE_ACCELERATE
+#ifdef GAMESUB_POLICE_FFT
     ~PoliceMatcher();
     void set_fft_enabled(bool enabled);
 #endif
@@ -179,7 +179,7 @@ private:
         double position = 0.0;
     };
 
-#ifdef GAMESUB_APPLE_ACCELERATE
+#ifdef GAMESUB_POLICE_FFT
     friend struct PoliceWaveformTest;
     class WaveFft;
     std::unique_ptr<WaveFft> fft_;

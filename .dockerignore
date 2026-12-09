@@ -1,0 +1,16 @@
+**
+!mac/
+!mac/*.py
+!mac/*.cpp
+!mac/CMakeLists.txt
+!mac/web/
+!mac/web/**
+!mac/input/
+!mac/input/**
+!app/
+!app/src/
+!app/src/main/
+!app/src/main/cpp/
+!app/src/main/cpp/**
+!docker/
+!docker/*.py

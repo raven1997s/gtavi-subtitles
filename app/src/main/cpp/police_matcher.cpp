@@ -4,9 +4,13 @@
 #include <zlib.h>
 #endif
 
-#ifdef GAMESUB_APPLE_ACCELERATE
+#ifdef GAMESUB_POLICE_FFT
+#ifdef __APPLE__
 #include <Accelerate/Accelerate.h>
 #include <bit>
+#else
+#include <kissfft/kiss_fftr.h>
+#endif
 #include <limits>
 #include <new>
 #endif
@@ -475,11 +479,12 @@ bool SpectralTemplateReader::decode_packet(const uint8_t* packet, size_t size, S
 // PoliceMatcher
 // ============================================================================
 
-#ifdef GAMESUB_APPLE_ACCELERATE
+#ifdef GAMESUB_POLICE_FFT
 class PoliceMatcher::WaveFft {
     // The current 2.35 s police query fits in 32K. Longer inputs use the direct verifier.
     static constexpr int kMaxLog = 15;
     static constexpr int kMaxN = 1 << kMaxLog;
+#ifdef __APPLE__
     std::array<float, 3 * kMaxN> scratch_;
     FFTSetup setup_ = vDSP_create_fftsetup(kMaxLog, kFFTRadix2);
 
@@ -516,6 +521,32 @@ public:
         vDSP_vsmul(valid, 1, &scale, valid, 1, test_len - len + 1);
         return valid;
     }
+#else
+    std::array<float, kMaxN> work_;
+    std::array<kiss_fft_cpx, kMaxN / 2 + 1> ref_fft_, query_fft_;
+    kiss_fftr_cfg forward_ = kiss_fftr_alloc(kMaxN, 0, nullptr, nullptr);
+    kiss_fftr_cfg inverse_ = kiss_fftr_alloc(kMaxN, 1, nullptr, nullptr);
+
+public:
+    ~WaveFft() { kiss_fftr_free(forward_); kiss_fftr_free(inverse_); }
+
+    const float* correlations(const float* test, int test_len, const float* ref, int len) {
+        if (!forward_ || !inverse_ || test_len > kMaxN) return nullptr;
+        std::reverse_copy(ref, ref + len, work_.begin());
+        std::fill(work_.begin() + len, work_.end(), 0.0f);
+        kiss_fftr(forward_, work_.data(), ref_fft_.data());
+        std::copy_n(test, test_len, work_.begin());
+        std::fill(work_.begin() + test_len, work_.end(), 0.0f);
+        kiss_fftr(forward_, work_.data(), query_fft_.data());
+        for (size_t i = 0; i < ref_fft_.size(); ++i) {
+            const auto a = ref_fft_[i], b = query_fft_[i];
+            ref_fft_[i] = {a.r*b.r - a.i*b.i, a.r*b.i + a.i*b.r};
+        }
+        kiss_fftri(inverse_, ref_fft_.data(), work_.data());
+        for (int i = len - 1; i < test_len; ++i) work_[i] /= kMaxN;
+        return work_.data() + len - 1;
+    }
+#endif
 };
 
 PoliceMatcher::~PoliceMatcher() = default;
@@ -667,7 +698,7 @@ PoliceMatcher::WvtCheck PoliceMatcher::verify_wvt1(
         const double e = psum[k + len] - psum[k];
         return std::sqrt(std::max(1e-20, e * ref_pow));
     };
-#ifdef GAMESUB_APPLE_ACCELERATE
+#ifdef GAMESUB_POLICE_FFT
     // FFT proposes a peak. Never use an approximate score for a threshold or decoy test.
     const float* estimates = fft_ ? fft_->correlations(test, test_len, ref, len) : nullptr;
     int proposal = 0;
@@ -694,7 +725,7 @@ PoliceMatcher::WvtCheck PoliceMatcher::verify_wvt1(
     int best_k = 0;
     for (int k = 0; k < num_lags; ++k) {
         const double denom = denominator(k);
-#ifdef GAMESUB_APPLE_ACCELERATE
+#ifdef GAMESUB_POLICE_FFT
         if (estimates && k != proposal && std::abs(estimates[k]) + allowance < exact_peak * denom)
             continue;
 #endif
