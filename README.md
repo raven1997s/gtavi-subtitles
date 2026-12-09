@@ -8,10 +8,10 @@
 
 适合 M 系列芯片的 Mac 或 Mac mini，系统需要 macOS 13 或更新版本。可以在苹果菜单的「关于本机」里查看。
 
-1. **安装。** [下载 Mac 安装包](https://github.com/raven1997s/gtavi-subtitles/releases/download/lan-1.2.1/GameSub-LAN-macOS-arm64.dmg)，打开后把 **GameSub LAN** 拖进「应用程序」，再启动它。若看到「Apple 无法验证」，先确认下载来源，再按[首次打开说明](mac/gui/README.md)操作。
+1. **安装。** [下载 Mac 安装包](https://github.com/raven1997s/gtavi-subtitles/releases/download/lan-1.2.2/GameSub-LAN-macOS-arm64.dmg)，打开后把 **GameSub LAN** 拖进「应用程序」，再启动它。若看到「Apple 无法验证」，先确认下载来源，再按[首次打开说明](mac/gui/README.md)操作。
 2. **下载字幕资源。** 点「下载四库」，等窗口显示「四库已就绪」。首次下载约 2 GB，安装时请预留 5 GB 空间。
 3. **选游戏声音从哪来。** 电视外放就选「Mac 麦克风」，把麦克风靠近音箱（Mac mini 可接 USB 麦克风）。如果游戏声音来自 Mac 上的 PS Remote Play，选「应用声音」，再选 PS Remote Play。点「启动字幕服务」。
-4. **在手机上看。** iPhone 或 iPad 连到和 Mac 相同的家庭网络，在 Safari 输入 Mac 窗口显示的网址。保持 Mac 窗口打开，播放游戏。把手机或 iPad 横放在电视旁，识别到的中英字幕会显示在主阅读区。
+4. **在手机上看。** iPhone 或 iPad 连到和 Mac 相同的家庭网络，用相机扫描 Mac 窗口里的二维码打开字幕页，也可以在 Safari 输入窗口里的网址。保持 Mac 窗口打开，播放游戏。把手机或 iPad 横放在电视旁，识别到的中英字幕会显示在主阅读区。
 
 <img src="mac/docs/landscape-phone.png" width="660" alt="iPhone 横屏尺寸下，警台播报与中英字幕同时显示">
 

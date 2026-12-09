@@ -1,11 +1,19 @@
 # Mac 可视化主机
 
-下载与你芯片对应的 DMG。「关于本机」中显示 Apple M 系列时选择 arm64。在 macOS 13 或更新版本中打开 DMG，把 **GameSub LAN** 拖到「应用程序」，然后启动。
+从[发行页](https://github.com/raven1997s/gtavi-subtitles/releases/tag/lan-1.2.2)下载 Apple Silicon 版 DMG。苹果菜单的「关于本机」中会显示 M 系列芯片。在 macOS 13 或更新版本中打开 DMG，把 **GameSub LAN** 拖到「应用程序」，然后启动。
+
+<img src="../docs/mac-console-setup.png" width="435" alt="Mac 主窗口首次使用时提供下载四库、导入 ZIP 和选择已有文件夹">
 
 1. 点击「下载四库」安装约 2.01 GiB 的官方 ZIP。安装时请为下载和解压预留至少 5 GiB 空间。中断后再次点击下载可续传。已有文件可用「导入 ZIP」选择两份原版压缩包；已有解压目录可直接点「使用已有文件夹」。
 2. 选择 Mac 麦克风、正在运行的串流应用或录音文件。麦克风和应用声音首次使用时需要 macOS 麦克风或屏幕与系统音频录制权限。
 3. 点击「启动字幕服务」。默认启用警台 FFT 和本地人声原文转写（包括未入库对白），首次开启转写会下载约 60 MB 的多语模型，也可以选择已有的 whisper.cpp GGML 模型。在无网络时可关闭转写，仅使用已安装的四库。
-4. 点击「复制网址」，在同一局域网的 iPhone 或 iPad 用 Safari 打开。识别进行期间保持主机窗口和 Mac 运行。
+4. 窗口显示「字幕服务运行中」后，让 iPhone 或 iPad 连接同一 Wi-Fi，用相机扫窗口里的二维码。也可以点击「复制网址」分享，或点击「打开字幕页」先在 Mac 上查看。识别期间保持主机窗口和 Mac 运行。
+
+<img src="../docs/mac-console-running.png" width="500" alt="新 Mac 主窗口运行时显示的连接二维码、字幕网址和停止服务按钮">
+
+图中网址由测试主机生成，请扫描自己 Mac 窗口上的二维码。
+
+从旧版本升级时，先停止服务、退出应用，再替换「应用程序」中的 GameSub LAN。重新打开后会沿用原库、模型和选项。
 
 资源安装在用户目录 `~/Library/Application Support/GameSub LAN/`，选用现有目录时直接从该目录读取。当前发行物使用临时签名，未经过 Apple Developer ID 公证；受管理的 Mac 可能限制运行。该版本提供本地处理，初次下载资源和模型需要网络。
 
