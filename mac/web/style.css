@@ -99,7 +99,6 @@ h1 {
 h1 span { color: var(--muted); font-size: 14px; font-weight: 600; margin-left: 4px; }
 
 .quick-nav {
-  display: none;
   gap: 6px;
   margin-left: auto;
   flex-shrink: 0;
@@ -134,6 +133,14 @@ h1 span { color: var(--muted); font-size: 14px; font-weight: 600; margin-left: 4
   border-color: var(--asr-border);
   background: var(--asr-soft);
 }
+
+#fullscreen-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+#fullscreen-hint:not(:empty) { padding-top: 8px; }
 
 #connection {
   gap: 7px;
@@ -502,10 +509,12 @@ noscript {
   h1 span { display: none; }
 }
 
+@media (orientation: portrait) {
+  .quick-nav button:not(#toggle-fullscreen) { display: none; }
+}
+
 /* Landscape-first architecture */
 @media (orientation: landscape) {
-  .quick-nav { display: flex; }
-
   #zh {
     font-size: calc(clamp(22px, min(4.2vw, 7.6vh), 58px) * var(--font-scale));
     font-size: calc(clamp(22px, min(4.2vw, 7.6dvh), 58px) * var(--font-scale));

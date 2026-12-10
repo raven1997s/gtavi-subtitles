@@ -76,22 +76,25 @@ async function run() {
   }, 250);
   try {
     await once(server, 'listening');
+    const url = 'http://127.0.0.1:' + server.address().port;
     const page = await browser.newPage({isMobile: true, hasTouch: true, viewport: {width: 844, height: 390}});
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.goto('http://127.0.0.1:' + server.address().port, {waitUntil: 'domcontentloaded'});
+    await page.goto(url, {waitUntil: 'domcontentloaded'});
     await textEquals(page, '#zh', cues[0].zh);
     await page.click('#toggle-sync');
     await page.click('#nudge-forward');
     await textEquals(page, '#offset-value', '+100 ms');
     await page.click('#toggle-sync');
     const initial = connections;
+    const fullscreen = page.getByRole('button', {name: '全屏', exact: true});
 
     for (const [width, height] of [[390,844], [568,250], [667,250], [844,390], [1024,768], [1194,834]]) {
       await page.setViewportSize({width, height});
       await textEquals(page, '#zh', cues[0].zh);
       await textEquals(page, '#offset-value', '+100 ms');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, 'horizontal overflow');
+      assert(await fullscreen.isVisible(), `${width}×${height} missing fullscreen button`);
       if (width < height) continue;
       const tools = await page.locator('#toggle-sync').boundingBox();
       assert(tools && tools.y >= 0 && tools.y + tools.height <= height && tools.x + tools.width <= width - 47);
@@ -105,9 +108,39 @@ async function run() {
         await page.click(button);
       }
     }
-    assert.equal(connections, initial, 'resizing caused a new main EventSource');
+    await page.setViewportSize({width: 390, height: 844});
+    await page.evaluate(() => {
+      Object.defineProperties(document, {
+        fullscreenEnabled: {value: false},
+        webkitFullscreenEnabled: {value: false}
+      });
+      Object.defineProperties(navigator, {
+        standalone: {value: false},
+        maxTouchPoints: {value: 5}
+      });
+    });
+    await fullscreen.click();
+    const hint = page.locator('#fullscreen-hint');
+    assert(await hint.isVisible());
+    assert.match(await hint.textContent(), /添加到主屏幕/);
+    assert.equal(connections, initial, 'changing the viewer layout caused a new main EventSource');
+    await page.close();
+
+    const desktop = await browser.newPage();
+    desktop.on('pageerror', error => errors.push(error.message));
+    await desktop.goto(url, {waitUntil: 'domcontentloaded'});
+    await textEquals(desktop, '#zh', cues[0].zh);
+    const desktopConnections = connections;
+    await desktop.getByRole('button', {name: '全屏', exact: true}).press('Enter');
+    await textEquals(desktop, '#toggle-fullscreen', '退出全屏');
+    assert(await desktop.evaluate(() => document.fullscreenElement === document.documentElement));
+    await textEquals(desktop, '#zh', cues[0].zh);
+    await desktop.getByRole('button', {name: '退出全屏', exact: true}).click();
+    await textEquals(desktop, '#toggle-fullscreen', '全屏');
+    assert.equal(await desktop.evaluate(() => document.fullscreenElement), null);
+    assert.equal(connections, desktopConnections, 'fullscreen caused a new main EventSource');
     assert.deepEqual(errors, []);
-    console.log('WebKit landscape regression passed.');
+    console.log('WebKit landscape and fullscreen regression passed.');
   } finally {
     clearInterval(timer);
     await browser.close();

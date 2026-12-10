@@ -474,3 +474,35 @@ landscapeQuery.addEventListener("change", () => {
   syncPanelsUI();
 });
 syncPanelsUI();
+
+const fullscreenButton = el("toggle-fullscreen");
+fullscreenButton.hidden = navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
+
+function syncFullscreenUI() {
+  const active = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  put("toggle-fullscreen", active ? "退出全屏" : "全屏");
+  fullscreenButton.classList.toggle("is-active", active);
+  put("fullscreen-hint", "");
+}
+
+function showFullscreenHint() {
+  const canAddToHomeScreen = navigator.maxTouchPoints > 0 && "standalone" in navigator;
+  put("fullscreen-hint", canAddToHomeScreen
+    ? "在 Safari 选择「分享 → 添加到主屏幕」，再从主屏幕打开字幕。"
+    : "浏览器未能切换全屏，请试试浏览器菜单里的全屏功能。");
+}
+
+fullscreenButton.addEventListener("click", async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else if (document.webkitFullscreenElement) await document.webkitExitFullscreen();
+    else if (document.fullscreenEnabled) await document.documentElement.requestFullscreen({navigationUI: "hide"});
+    else if (document.webkitFullscreenEnabled) await document.documentElement.webkitRequestFullscreen();
+    else showFullscreenHint();
+  } catch {
+    showFullscreenHint();
+  }
+});
+document.addEventListener("fullscreenchange", syncFullscreenUI);
+document.addEventListener("webkitfullscreenchange", syncFullscreenUI);
+document.addEventListener("webkitfullscreenerror", showFullscreenHint);
