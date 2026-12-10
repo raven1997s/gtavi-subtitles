@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake libsqlite3-dev zlib1g-dev libkissfft-dev
+
+      - name: Build and test C++ engine
+        run: |
+          cmake -S mac -B mac/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build mac/build --parallel
+          ctest --test-dir mac/build --output-on-failure
+
+      - name: Run Python unit tests
+        run: |
+          PYTHONPATH=mac:docker python3 -m unittest -v mac/test_server.py mac/test_asr.py docker/test_launch.py
+
+      - name: Check frontend JavaScript syntax
+        run: |
+          node --check mac/web/app.js
+          node --check mac/input/control.js
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and test C++ engine
+        run: |
+          cmake -S mac -B mac/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build mac/build --parallel
+          ctest --test-dir mac/build --output-on-failure
+
+      - name: Run Python unit tests
+        run: |
+          PYTHONPATH=mac:docker python3 -m unittest -v mac/test_server.py mac/test_asr.py docker/test_launch.py
+
+      - name: Check Swift console and AppAudio compilation
+        run: |
+          xcrun swiftc -target "$(uname -m)-apple-macos13.0" -parse-as-library -O mac/gui/Console.swift -o /tmp/SubtitleHost
+          xcrun swiftc -target "$(uname -m)-apple-macos13.0" -parse-as-library -O mac/AppAudio.swift -o /tmp/AppAudio
+
+      - name: Check frontend JavaScript syntax
+        run: |
+          node --check mac/web/app.js
+          node --check mac/input/control.js

@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 
 APP = Path(__file__).resolve().parents[1] / "mac"
 sys.path.insert(0, str(APP))
-from install_packs import install
+from install_packs import BASE_LIBRARIES, install, install_base, install_police
 
 DATA = Path("/data")
 RELEASE = "https://github.com/cuicui-V5/gtavi-radio-zh-android/releases/download/packs-v1.0.0"
@@ -88,16 +88,30 @@ def prepare(args):
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not supplied("--packs"):
             packs = DATA / "mac"
+            cache = DATA / ".download"
+            want_police = os.environ.get("SUBTITLE_POLICE", "1") != "0"
+            archives = []
             if not packs.exists():
-                cache = DATA / ".download"
-                archives = [asset(name, DATA if (DATA / name).exists() else cache)
-                            for name in ("base_packs.zip", "police_pack.zip")]
-                print("正在校验并安装四库…", flush=True)
-                install(*archives, packs)
-                for f in archives:
-                    if f.parent == cache:
-                        f.unlink()
-            for lib in ("radio", "music", "npc", "police"):
+                if want_police:
+                    archives = [asset(name, DATA if (DATA / name).exists() else cache)
+                                for name in ("base_packs.zip", "police_pack.zip")]
+                    print("正在校验并安装四库…", flush=True)
+                    install(*archives, packs)
+                else:
+                    archives = [asset("base_packs.zip", DATA if (DATA / "base_packs.zip").exists() else cache)]
+                    print("正在校验并安装基础三库…", flush=True)
+                    install_base(archives[0], packs)
+            elif (want_police and not (packs / "police").exists()
+                  and all((packs / lib / "fp_index.bin").is_file() for lib in BASE_LIBRARIES)):
+                name = "police_pack.zip"
+                archives = [asset(name, DATA if (DATA / name).exists() else cache)]
+                print("正在校验并追加警台库…", flush=True)
+                install_police(archives[0], packs)
+            for f in archives:
+                if f.parent == cache:
+                    f.unlink()
+            required_libs = BASE_LIBRARIES + ("police",) if want_police else BASE_LIBRARIES
+            for lib in required_libs:
                 if not (packs / lib / "fp_index.bin").is_file():
                     raise ValueError(f"{packs}/{lib} 不完整，请传入完整资源或指定新的 SUBTITLE_DATA 目录。")
             opts.extend(["--packs", str(packs)])

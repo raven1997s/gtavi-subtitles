@@ -31,12 +31,18 @@ if [ ! -x ffmpeg ]; then
         mv ../ffmpeg.new ../ffmpeg
     )
 fi
-if [ ! -x whisper-cli ]; then
+if [ ! -x whisper-cli ] || [ ! -x whisper-server ]; then
     tar -xf whisper.tgz
+    metal_flags="-DGGML_METAL=OFF"
+    if [ "$(uname -m)" = "arm64" ]; then
+        metal_flags="-DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON"
+    fi
     cmake -S whisper.cpp-1.9.6 -B whisper-build -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF \
-        -DGGML_METAL=OFF -DGGML_OPENMP=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF
-    cmake --build whisper-build --target whisper-cli --parallel
+        $metal_flags -DGGML_OPENMP=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=ON
+    cmake --build whisper-build --target whisper-cli whisper-server --parallel
     cp whisper-build/bin/whisper-cli whisper-cli.new
     mv whisper-cli.new whisper-cli
+    cp whisper-build/bin/whisper-server whisper-server.new
+    mv whisper-server.new whisper-server
 fi

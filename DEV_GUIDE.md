@@ -150,3 +150,25 @@ adb install -r --user 0 app/build/outputs/apk/debug/app-debug.apk
    - 常规阈值：`fp_index.hpp` `MatchConfig`（`min_votes`, `margin`, `track_votes`）与 `recognition_session.cpp` 各 Tier 的滤波截止频率/脉冲阈值。
    - 警用阈值：`police_matcher.cpp` 中的 `min_votes=5`、`verify_wvt1` 的 `min_corr / min_ratio` 与 `highpass_650`。
 3. **修改 UI 交互与样式**：所有字幕渲染逻辑集中于 `ui/SubtitleScreen.kt`，设置项持久化集中于 `data/SettingsRepository.kt`。
+
+---
+
+## 7. Mac 局域网主机、Web 副屏与 Docker 架构（`mac/` & `docker/`）
+
+除 Android 端外，仓库复用同一套 C++20 核心引擎（`app/src/main/cpp/`）提供跨平台局域网字幕服务：
+
+- **C++ PCM 识别 CLI（`mac/recognize.cpp`）**：
+  - 支持基础三库（`radio / music / npc`）独立启动，`police` 库按存在性动态加载并在首行握手 JSON `{"ready":true,"libraries":[...]}` 中声明。
+  - 每步状态 JSON 输出 `level_db` 实时输入电平，供 Mac 控制台音量条展示。
+- **Python 局域网服务端（`mac/server.py`, `mac/browser_input.py`, `mac/install_packs.py`）**：
+  - `detect_lan_ipv4()` 优先输出稳定的局域网 IPv4 地址并附带 `.local` 备用地址；`bind_server()` 在端口被占用时自动顺延 `+1..+10` 端口（`--strict-port` 可关闭）。
+  - `BrowserInput` 通过 `POST /input/start` 的 `X-Sample-Rate` 请求头动态适配非 48 kHz（如 44.1 kHz）的浏览器硬件采样率。
+  - `install_packs.py` 与 `docker/launch.py` 支持仅安装基础三库（`--base-only` / `SUBTITLE_POLICE=0`）及后续按需追加警台库（`--add-police`）。
+- **低延迟语音转写与可选翻译（`mac/asr.py`, `mac/translator.py`）**：
+  - `SpeechFallback` 自动识别 `whisper-server`（模型常驻内存，经由本地随机端口 `POST /inference` 推理）并向下兼容 `whisper-cli`；Apple Silicon 构建脚本 `mac/gui/build-media.sh` 默认开启 Metal GPU 加速。
+  - `LiveTranslator` 为零第三方依赖的 OpenAI 兼容 `/chat/completions` 异步客户端，在 `SpeechTimeline` 中为库外人声补齐中文译文，异常或超时静默降级为仅显示原文。
+- **Mac SwiftUI 控制台与 Web 副屏（`mac/gui/Console.swift`, `mac/web/*`, `mac/input/*`）**：
+  - 控制台内置 `AVFoundation` 麦克风设备选择、实时 `AudioLevelMeter`、分段下载进度条、代理环境变量透传以及可选翻译配置（API Key 仅存于内存 `@State`）。
+  - Web 副屏支持 SSE 12 秒宽限期防闪烁平滑重连、字号 / 仅看中文 / 纯黑 OLED 偏好持久化（`localStorage`）以及 iOS Safari 交互兜底 WakeLock。
+- **自动化验证（`.github/workflows/ci.yml`）**：
+  - 在 Linux 与 macOS 上自动执行 C++ CMake 构建 + `ctest`、Python 单元测试、Swift 控制台/采集器编译检查以及前端 JS 语法检查。

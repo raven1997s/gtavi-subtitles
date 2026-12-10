@@ -11,9 +11,12 @@ let lastPos = -Infinity;
 let lastCue;
 let timer;
 let anchorExpiry;
+let disconnectGrace;
 let offset = 0;
 let wakeLock;
 const offsetKey = "gtavi-subtitle-offset-ms";
+const prefsKey = "gtavi-subtitle-prefs-v1";
+const prefs = {fontSize: "md", langMode: "bilingual", oled: false};
 
 function put(id, value) {
   const node = el(id);
@@ -31,6 +34,7 @@ function resetStageScroll() {
 const panelBindings = [
   ["transcript", "toggle-transcript"],
   ["speech-panel", "toggle-speech"],
+  ["display-panel", "toggle-display"],
   ["sync", "toggle-sync"]
 ];
 
@@ -59,11 +63,18 @@ function setConnection(text, status) {
   if (conn.lastElementChild.textContent !== text) conn.lastElementChild.textContent = text;
   conn.classList.toggle("online", status === "online");
   conn.classList.toggle("transcribing", status === "transcribing");
+  conn.classList.toggle("reconnecting", status === "reconnecting");
+}
+
+function clearDisconnectGrace() {
+  clearTimeout(disconnectGrace);
+  disconnectGrace = undefined;
 }
 
 function clearTrackState() {
   clearTimeout(timer);
   clearTimeout(anchorExpiry);
+  clearDisconnectGrace();
   trackKey = "";
   cues = [];
   lastCue = undefined;
@@ -95,6 +106,10 @@ function idle(title, detail, connection, online) {
   put("idle-detail", detail);
   resetStageScroll();
   setConnection(connection, online ? "online" : "offline");
+}
+
+function hasActiveTrack() {
+  return Boolean(trackKey && cues.length);
 }
 
 // Keep the same overlapping-cue and gap behavior as SubtitleRepository.
@@ -173,8 +188,9 @@ function fillTranscript() {
 }
 
 function update(state) {
+  clearDisconnectGrace();
   if (!state || typeof state !== "object") {
-    idle("等待识别结果", "未能读取 主机的字幕状态。", "等待同步", false);
+    idle("等待识别结果", "未能读取主机的字幕状态。", "等待同步", false);
     return;
   }
   if (state.status === "transcribing") {
@@ -231,20 +247,45 @@ function update(state) {
     el("transcript").hidden = !cues.length;
     if (!cues.length) el("transcript").open = false;
     syncPanelsUI();
-    setConnection("已锁定", "online");
   }
-  // A silent Wi-Fi drop may precede EventSource.onerror by many seconds.
+  setConnection("已锁定", "online");
+  // A silent Wi-Fi drop may precede EventSource.onerror by several seconds.
+  // Keep coasting on the current track during brief reconnects instead of flashing blank.
   clearTimeout(anchorExpiry);
-  anchorExpiry = setTimeout(connect, 3000);
+  anchorExpiry = setTimeout(() => connect(true), 4000);
   anchorTime = performance.now();
   anchorPos = state.pos;
   if (fullSnapshot && el("transcript").open) fillTranscript();
   else render();
 }
 
-function connect() {
+function enterReconnecting(detail) {
+  if (hasActiveTrack()) {
+    setConnection("重连中", "reconnecting");
+    if (!disconnectGrace) {
+      disconnectGrace = setTimeout(() => {
+        disconnectGrace = undefined;
+        idle("与主机的连接中断", detail, "重连中", false);
+      }, 12000);
+    }
+    return;
+  }
+  idle("与主机的连接中断", detail, "重连中", false);
+}
+
+function connect(preserveTrack = false) {
   source?.close();
-  idle("正在连接主机", "", "连接中", false);
+  if (preserveTrack && hasActiveTrack()) {
+    setConnection("重连中", "reconnecting");
+    if (!disconnectGrace) {
+      disconnectGrace = setTimeout(() => {
+        disconnectGrace = undefined;
+        idle("与主机的连接中断", "请确认主机服务仍在运行，并连接同一局域网。页面会自动重连。", "重连中", false);
+      }, 12000);
+    }
+  } else {
+    idle("正在连接主机", "", "连接中", false);
+  }
   source = new EventSource("/events");
   const stream = source;
   stream.addEventListener("state", (e) => {
@@ -252,11 +293,13 @@ function connect() {
     try {
       update(JSON.parse(e.data));
     } catch {
-      idle("等待识别结果", "未能读取 主机的字幕状态。", "等待同步", false);
+      idle("等待识别结果", "未能读取主机的字幕状态。", "等待同步", false);
     }
   });
   stream.onerror = () => {
-    if (source === stream) idle("与主机的连接中断", "请确认 主机服务仍在运行，并连接同一局域网。页面会自动重连。", "重连中", false);
+    if (source === stream) {
+      enterReconnecting("请确认主机服务仍在运行，并连接同一局域网。页面会自动重连。");
+    }
   };
 }
 
@@ -281,6 +324,65 @@ el("nudge-forward").addEventListener("click", () => { setOffset(offset + 100); s
 el("reset").addEventListener("click", () => { setOffset(0); saveOffset(); });
 el("transcript").addEventListener("toggle", fillTranscript);
 
+function applyPrefs() {
+  const viewer = el("viewer");
+  viewer.dataset.fontSize = prefs.fontSize;
+  viewer.classList.toggle("zh-only", prefs.langMode === "zh-only");
+  document.body.classList.toggle("oled", Boolean(prefs.oled));
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) themeMeta.setAttribute("content", prefs.oled ? "#000000" : "#101115");
+  for (const btn of document.querySelectorAll("[data-font-size]")) {
+    const active = btn.dataset.fontSize === prefs.fontSize;
+    btn.setAttribute("aria-pressed", String(active));
+    btn.classList.toggle("is-selected", active);
+  }
+  for (const btn of document.querySelectorAll("[data-lang-mode]")) {
+    const active = btn.dataset.langMode === prefs.langMode;
+    btn.setAttribute("aria-pressed", String(active));
+    btn.classList.toggle("is-selected", active);
+  }
+  const oledBtn = el("toggle-oled");
+  if (oledBtn) {
+    oledBtn.setAttribute("aria-checked", String(Boolean(prefs.oled)));
+    oledBtn.classList.toggle("is-on", Boolean(prefs.oled));
+    oledBtn.textContent = prefs.oled ? "开启" : "关闭";
+  }
+}
+
+function savePrefs() {
+  try { localStorage.setItem(prefsKey, JSON.stringify(prefs)); } catch { /* Ignore storage denial. */ }
+}
+
+try {
+  const rawPrefs = JSON.parse(localStorage.getItem(prefsKey) || "null");
+  if (rawPrefs && typeof rawPrefs === "object") {
+    if (["sm", "md", "lg", "xl"].includes(rawPrefs.fontSize)) prefs.fontSize = rawPrefs.fontSize;
+    if (["bilingual", "zh-only"].includes(rawPrefs.langMode)) prefs.langMode = rawPrefs.langMode;
+    if (typeof rawPrefs.oled === "boolean") prefs.oled = rawPrefs.oled;
+  }
+} catch { /* Ignore corrupted or unavailable storage. */ }
+applyPrefs();
+
+for (const btn of document.querySelectorAll("[data-font-size]")) {
+  btn.addEventListener("click", () => {
+    prefs.fontSize = btn.dataset.fontSize;
+    applyPrefs();
+    savePrefs();
+  });
+}
+for (const btn of document.querySelectorAll("[data-lang-mode]")) {
+  btn.addEventListener("click", () => {
+    prefs.langMode = btn.dataset.langMode;
+    applyPrefs();
+    savePrefs();
+  });
+}
+el("toggle-oled")?.addEventListener("click", () => {
+  prefs.oled = !prefs.oled;
+  applyPrefs();
+  savePrefs();
+});
+
 async function requestWakeLock() {
   if (document.hidden || !("wakeLock" in navigator) || wakeLock) return;
   try {
@@ -288,6 +390,9 @@ async function requestWakeLock() {
     wakeLock.addEventListener("release", () => { wakeLock = undefined; });
   } catch { /* Battery saver or unsupported Safari contexts can deny wake lock silently. */ }
 }
+
+document.addEventListener("pointerdown", () => { if (!wakeLock) requestWakeLock(); }, {passive: true});
+document.addEventListener("keydown", () => { if (!wakeLock) requestWakeLock(); }, {passive: true});
 
 function followVisibility() {
   if (document.hidden) {

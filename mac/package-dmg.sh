@@ -31,7 +31,7 @@ mkdir -p "$app/Contents/MacOS" "$res/bin" "$res/build" "$res/licenses" "$out"
 cmake -S "$mac" -B "$stage/native" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
 cmake --build "$stage/native" --target recognize --parallel
 cp "$stage/native/recognize" "$res/build/"
-cp "$media/ffmpeg" "$media/whisper-cli" "$res/bin/"
+cp "$media/ffmpeg" "$media/whisper-cli" "$media/whisper-server" "$res/bin/"
 xcrun swiftc -target "$arch-apple-macos13.0" -parse-as-library -O "$mac/AppAudio.swift" -o "$res/build/AppAudio"
 xcrun swiftc -target "$arch-apple-macos13.0" -parse-as-library -O "$mac/gui/Console.swift" -o "$app/Contents/MacOS/SubtitleHost"
 cp "$mac/gui/Info.plist" "$app/Contents/"
@@ -42,7 +42,7 @@ for sz in 16 32 128 256 512; do
     sips -z "$((sz * 2))" "$((sz * 2))" "$mac/web/icon-512.png" --out "$icon/icon_${sz}x${sz}@2x.png" >/dev/null
 done
 iconutil -c icns "$icon" -o "$res/Radio.icns"
-cp "$mac/server.py" "$mac/install_packs.py" "$mac/asr.py" "$mac/browser_input.py" "$mac/gui/setup.py" "$res/"
+cp "$mac/server.py" "$mac/install_packs.py" "$mac/asr.py" "$mac/translator.py" "$mac/browser_input.py" "$mac/gui/setup.py" "$res/"
 cp -R "$mac/web" "$mac/input" "$res/"
 # The standalone distribution uses loader-relative libpython. No host interpreter at runtime.
 uv python install 3.13.11
@@ -65,7 +65,7 @@ if [ -n "$identity" ]; then
     set -- "$@" --timestamp --options runtime
 fi
 find "$res/python/lib" -type f \( -name '*.so' -o -name '*.dylib' \) -exec codesign "$@" {} +
-codesign "$@" "$res/python/bin/python3" "$res/build/AppAudio" "$res/build/recognize" "$res/bin/whisper-cli"
+codesign "$@" "$res/python/bin/python3" "$res/build/AppAudio" "$res/build/recognize" "$res/bin/whisper-cli" "$res/bin/whisper-server"
 if [ -n "$identity" ]; then
     set -- "$@" --entitlements "$mac/gui/audio-input.plist"
 fi
@@ -75,6 +75,7 @@ codesign --verify --deep --strict "$app"
 "$res/python/bin/python3" -I -B -c 'import sqlite3, ssl, http.server, wave, hashlib, zipfile'
 "$res/bin/ffmpeg" -version >/dev/null
 "$res/bin/whisper-cli" --help >/dev/null 2>&1
+"$res/bin/whisper-server" --help >/dev/null 2>&1
 (cd "$res" && "$res/python/bin/python3" -E -B server.py --help >/dev/null)
 ln -s /Applications "$stage/image/Applications"
 if [ -z "$identity" ]; then

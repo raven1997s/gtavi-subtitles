@@ -4,9 +4,12 @@ import unittest
 from pathlib import Path
 from zipfile import ZipFile
 
-from install_packs import install
+from install_packs import install, install_base, install_police
 from browser_input import BrowserInput
-from server import Feed, SpeechTimeline, blank, read_track
+from server import Feed, SpeechTimeline, available_libraries, bind_server, blank, read_track
+import errno
+import time
+from unittest.mock import patch
 
 
 class SubtitleTest(unittest.TestCase):
@@ -64,6 +67,14 @@ class SubtitleTest(unittest.TestCase):
         source.release(first)
         self.assertNotEqual(source.start().id, first.id)
 
+    def test_browser_input_custom_sample_rate(self):
+        source = BrowserInput(2)
+        rec = source.start(sample_rate=44100)
+        self.assertEqual(rec.sample_rate, 44100)
+        source.release(rec)
+        with self.assertRaises(ValueError):
+            source.start(sample_rate=1000)
+
     def test_partial_pack_install_is_discarded(self):
         with tempfile.TemporaryDirectory() as parent:
             root = Path(parent)
@@ -73,6 +84,59 @@ class SubtitleTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 install(archive, archive, root / "packs")
             self.assertEqual(list(root.iterdir()), [archive])
+
+    def test_install_base_then_add_police_and_available_libraries(self):
+        import json
+        with tempfile.TemporaryDirectory() as parent:
+            root = Path(parent)
+            base_zip = root / "base.zip"
+            police_zip = root / "police.zip"
+            with ZipFile(base_zip, "w") as z:
+                for lib in ("radio", "music", "npc"):
+                    z.writestr(f"{lib}/manifest.json", json.dumps({"id": lib, "format": "GSFPIDX1"}))
+                    z.writestr(f"{lib}/fp_index.bin", b"GSFPIDX1xxxx")
+                    z.writestr(f"{lib}/subtitles.sqlite", b"SQLite format 3\0xxxx")
+            with ZipFile(police_zip, "w") as z:
+                z.writestr("manifest.json", json.dumps({"id": "police", "format": "gs-police-pack-v1"}))
+                z.writestr("fp_index.bin", b"GSFPIDX1xxxx")
+                z.writestr("subtitles.sqlite", b"SQLite format 3\0xxxx")
+                z.writestr("dct.entries.bin", b"entries")
+                z.writestr("dct.packets.bin", b"packets")
+            packs = root / "packs"
+            install_base(base_zip, packs)
+            self.assertEqual(available_libraries(packs), ["radio", "music", "npc"])
+            install_police(police_zip, packs)
+            self.assertEqual(available_libraries(packs), ["radio", "music", "npc", "police"])
+
+    def test_speech_timeline_live_translation(self):
+        class FakeTranslator:
+            def translate(self, text):
+                return f"译:{text}"
+
+        feed = Feed()
+        secondary = Feed()
+        speech = SpeechTimeline(feed, secondary, translator=FakeTranslator())
+        speech.caption(0, 2, "Hello Vice City")
+        speech.advance({"time": 2, "locked": False})
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and not feed.state.get("zh"):
+            time.sleep(0.02)
+        self.assertEqual(feed.state["zh"], "译:Hello Vice City")
+
+    def test_bind_server_port_fallback(self):
+        attempts = []
+
+        class FakeServer:
+            def __init__(self, addr, handler):
+                attempts.append(addr[1])
+                if addr[1] == 8765:
+                    raise OSError(errno.EADDRINUSE, "Address already in use")
+                self.server_port = addr[1]
+
+        with patch("server.SubtitleServer", FakeServer):
+            srv = bind_server("0.0.0.0", 8765)
+        self.assertEqual(srv.server_port, 8766)
+        self.assertEqual(attempts, [8765, 8766])
 
 
 if __name__ == "__main__":

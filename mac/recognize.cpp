@@ -80,12 +80,19 @@ void recognize(const fs::path& root, int rate, int channels, bool police_fft) {
         throw std::runtime_error(conversations.string() + ": " + error);
     }
     const auto police = root / "police";
-    if (!session.attach_police(police / "fp_index.bin", police, load_durations(police), 3, error)) {
-        throw std::runtime_error(police.string() + ": " + error);
+    const bool has_police = fs::exists(police / "fp_index.bin") && fs::exists(police / "subtitles.sqlite");
+    if (has_police) {
+        if (!session.attach_police(police / "fp_index.bin", police, load_durations(police), 3, error)) {
+            throw std::runtime_error(police.string() + ": " + error);
+        }
+        session.set_police_fft_enabled(police_fft);
+        session.set_police_enabled(true);
+    } else {
+        session.set_police_enabled(false);
     }
-    session.set_police_fft_enabled(police_fft);
-    session.set_police_enabled(true);
-    std::cout << std::setprecision(12) << "{\"ready\":true}" << std::endl;
+    std::cout << std::setprecision(12)
+              << "{\"ready\":true,\"libraries\":[\"radio\",\"music\",\"npc\""
+              << (has_police ? ",\"police\"" : "") << "]}" << std::endl;
 
     static_assert(std::endian::native == std::endian::little);
     const auto frame_bytes = channels * sizeof(int16_t);
@@ -113,6 +120,7 @@ void recognize(const fs::path& root, int rate, int channels, bool police_fft) {
                   << ",\"pos_time\":" << (locked ? snap.pos_time : 0)
                   << ",\"locked\":" << (locked ? "true" : "false")
                   << ",\"time\":" << now << ",\"state\":" << snap.state
+                  << ",\"level_db\":" << snap.level_db
                   << ",\"match_ms\":" << snap.match_ms << "}" << std::endl;
         if (!std::cout) throw std::runtime_error("Cannot write recognition output");
         if (got < bytes) break;

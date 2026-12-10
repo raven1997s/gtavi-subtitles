@@ -1,5 +1,138 @@
-<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>主机收音 · 电台字幕</title><style>
-:root{color-scheme:dark;font:17px system-ui,sans-serif}body{max-width:32rem;margin:12vh auto;padding:1rem 1.4rem;background:#101115;color:#f8f5f8}p{line-height:1.65}button,a{font:inherit}button{padding:.8rem 1.3rem;border:0;border-radius:.55rem;background:#ff82b0;color:#24121c;font-weight:650;cursor:pointer}button:disabled{opacity:.65}a{color:#ffb5d7}#status{min-height:3em}
-</style><main><h1>主机收音</h1><p>把这台电脑的麦克风靠近游戏扬声器。iPhone 或 iPad 打开同一台主机的字幕页。</p>
-<button id="toggle">开始收音</button><p id="status" role="status"></p><a href="/" target="_blank" rel="noopener">打开字幕页</a></main><script src="/input/control.js"></script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>主机收音 · 电台字幕</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: "PingFang SC", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      --bg: #101115;
+      --card: #181a22;
+      --line: #2a2c38;
+      --text: #f8f5f8;
+      --muted: #aca8b6;
+      --accent: #ff73a6;
+      --accent-press: #d63271;
+      --live: #5ee0a0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100svh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background:
+        radial-gradient(100% 50% at 50% 0%, rgba(255, 115, 166, 0.08), transparent 60%),
+        var(--bg);
+      color: var(--text);
+    }
+    main {
+      width: 100%;
+      max-width: 440px;
+      padding: 24px;
+      border-radius: 16px;
+      border: 1px solid var(--line);
+      background: var(--card);
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .lead {
+      margin: 0 0 20px;
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--muted);
+    }
+    .meter-wrap {
+      margin: 0 0 18px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: #101116;
+    }
+    .meter-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .meter-track {
+      height: 8px;
+      border-radius: 999px;
+      background: #232532;
+      overflow: hidden;
+    }
+    #level-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--live) 0%, #f5b759 78%, #ff6e7c 100%);
+      transition: width 70ms linear;
+    }
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    button {
+      flex: 1 1 160px;
+      padding: 11px 16px;
+      border: 0;
+      border-radius: 10px;
+      background: #d63271;
+      color: #fff;
+      font: inherit;
+      font-size: 15px;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) { background: #e44180; }
+    button:active:not(:disabled) { background: #bc2761; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    a {
+      color: #ffb5d7;
+      font-size: 14px;
+      text-decoration: none;
+      padding: 8px 4px;
+    }
+    a:hover { text-decoration: underline; }
+    #status {
+      margin: 14px 0 0;
+      min-height: 2.6em;
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>主机收音</h1>
+    <p class="lead">把这台电脑的麦克风靠近游戏扬声器。iPhone 或 iPad 在同一 Wi-Fi 下打开字幕页即可同步查看。</p>
+    <div class="meter-wrap" aria-label="实时收音音量">
+      <div class="meter-head">
+        <span>输入音量</span>
+        <span id="level-text">未收音</span>
+      </div>
+      <div class="meter-track">
+        <div id="level-fill"></div>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="toggle" type="button">开始收音</button>
+      <a href="/" target="_blank" rel="noopener">打开字幕页</a>
+    </div>
+    <p id="status" role="status" aria-live="polite"></p>
+  </main>
+  <script src="/input/control.js"></script>
+</body>
+</html>

@@ -40,6 +40,43 @@ class DownloadTest(TestCase):
                     launch.asset("model", root)
                 self.assertEqual((root / "model").read_bytes(), b"broken")
 
+    def test_prepare_installs_base_then_adds_police(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            requested = []
+
+            def fake_asset(name, directory):
+                requested.append(name)
+                p = directory / name
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(b"zip")
+                return p
+
+            def fake_install_base(archive, dest):
+                for lib in ("radio", "music", "npc"):
+                    d = dest / lib
+                    d.mkdir(parents=True, exist_ok=True)
+                    (d / "fp_index.bin").write_bytes(b"idx")
+
+            def fake_install_police(archive, dest):
+                self.assertEqual(archive.name, "police_pack.zip")
+                (dest / "police").mkdir()
+                (dest / "police" / "fp_index.bin").write_bytes(b"police idx")
+
+            with patch.object(launch, "DATA", root), \
+                 patch.object(launch, "asset", side_effect=fake_asset), \
+                 patch.object(launch, "install_base", side_effect=fake_install_base), \
+                 patch.object(launch, "install_police", side_effect=fake_install_police), \
+                 patch.dict("os.environ", {"SUBTITLE_POLICE": "0", "SUBTITLE_ASR": "0"}):
+                opts = launch.prepare([])
+                self.assertEqual(requested, ["base_packs.zip"])
+                self.assertEqual(opts, ["--packs", str(root / "mac")])
+                with patch.dict("os.environ", {"SUBTITLE_POLICE": "1"}):
+                    self.assertEqual(launch.prepare([]), opts)
+                    self.assertEqual(launch.prepare([]), opts)
+                self.assertEqual(requested, ["base_packs.zip", "police_pack.zip"])
+                self.assertEqual((root / "mac/radio/fp_index.bin").read_bytes(), b"idx")
+
 
 if __name__ == "__main__":
     main()

@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 import UniformTypeIdentifiers
@@ -17,10 +18,14 @@ final class Host: ObservableObject {
     @Published var running = false
     @Published var busy = false
     @Published var status = "准备就绪"
+    @Published var progress: Double?
     @Published var link: URL?
+    @Published var secondaryLink: URL?
+    @Published var levelDb: Double?
     @Published var revision = 0
     @Published var file: URL?
     @Published var selectedApp: URL?
+    @Published var microphones: [String] = []
     @Published var isError = false
     @Published var logs: [ConsoleLogEntry] = []
 
@@ -36,6 +41,10 @@ final class Host: ObservableObject {
         return formatter
     }()
 
+    init() {
+        refreshMicrophones()
+    }
+
     var packs: URL {
         if let path = UserDefaults.standard.string(forKey: "packs") { return URL(fileURLWithPath: path) }
         return support.appendingPathComponent("packs")
@@ -44,8 +53,11 @@ final class Host: ObservableObject {
         if let path = UserDefaults.standard.string(forKey: "model") { return URL(fileURLWithPath: path) }
         return support.appendingPathComponent(defaultModel)
     }
-    var defaultPacksInstalled: Bool {
-        ready(support.appendingPathComponent("packs"))
+    var defaultBaseInstalled: Bool {
+        baseReady(support.appendingPathComponent("packs"))
+    }
+    var defaultFullInstalled: Bool {
+        fullReady(support.appendingPathComponent("packs"))
     }
     var hasCustomPacks: Bool {
         UserDefaults.standard.string(forKey: "packs") != nil
@@ -54,20 +66,40 @@ final class Host: ObservableObject {
         FileManager.default.isReadableFile(atPath: model.path)
     }
 
-    func ready(_ root: URL) -> Bool {
-        for library in ["radio", "music", "npc", "police"] {
-            let dir = root.appendingPathComponent(library)
-            let files = library == "police"
-                ? ["subtitles.sqlite", "fp_index.bin", "dct.entries.bin", "dct.packets.bin"]
-                : ["subtitles.sqlite", "fp_index.bin"]
-            for name in files {
-                let url = dir.appendingPathComponent(name)
-                guard FileManager.default.isReadableFile(atPath: url.path),
-                      let info = try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
-                      info.isRegularFile == true, (info.fileSize ?? 0) > 0 else { return false }
-            }
+    func refreshMicrophones() {
+        let session = AVCaptureDevice.DiscoverySession(
+            deviceTypes: [.builtInMicrophone, .externalUnknown],
+            mediaType: .audio,
+            position: .unspecified
+        )
+        let names = session.devices.map(\.localizedName).filter { !$0.isEmpty }
+        microphones = Array(NSOrderedSet(array: names)) as? [String] ?? names
+    }
+
+    private func libraryReady(_ root: URL, library: String) -> Bool {
+        let dir = root.appendingPathComponent(library)
+        let files = library == "police"
+            ? ["subtitles.sqlite", "fp_index.bin", "dct.entries.bin", "dct.packets.bin"]
+            : ["subtitles.sqlite", "fp_index.bin"]
+        for name in files {
+            let url = dir.appendingPathComponent(name)
+            guard FileManager.default.isReadableFile(atPath: url.path),
+                  let info = try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  info.isRegularFile == true, (info.fileSize ?? 0) > 0 else { return false }
         }
         return true
+    }
+
+    func baseReady(_ root: URL) -> Bool {
+        ["radio", "music", "npc"].allSatisfy { libraryReady(root, library: $0) }
+    }
+
+    func policeReady(_ root: URL) -> Bool {
+        libraryReady(root, library: "police")
+    }
+
+    func fullReady(_ root: URL) -> Bool {
+        baseReady(root) && policeReady(root)
     }
 
     func appendLog(_ message: String, isError: Bool = false) {
@@ -98,18 +130,26 @@ final class Host: ObservableObject {
         appendLog(message, isError: true)
     }
 
-    private func run(_ args: [String], service: Bool = false, onSuccess: (() -> Void)? = nil) {
+    private func run(_ args: [String], service: Bool = false, extraEnv: [String: String] = [:], onSuccess: (() -> Void)? = nil) {
         guard child == nil else { return }
         isError = false
+        progress = nil
+        levelDb = nil
+        secondaryLink = nil
         let process = Process()
         process.executableURL = resources.appendingPathComponent("python/bin/python3")
         process.arguments = ["-E", "-B", "-u"] + args
-        process.environment = [
+        var env: [String: String] = [
             "PATH": resources.appendingPathComponent("bin").path + ":/usr/bin:/bin:/usr/sbin:/sbin",
             "HOME": NSHomeDirectory(),
             "LANG": "en_US.UTF-8",
             "TMPDIR": NSTemporaryDirectory()
         ]
+        for (k, v) in ProcessInfo.processInfo.environment where k.lowercased().hasSuffix("_proxy") {
+            if !v.isEmpty { env[k] = v }
+        }
+        for (k, v) in extraEnv { env[k] = v }
+        process.environment = env
         let output = Pipe()
         process.standardOutput = output
         process.standardError = output
@@ -130,9 +170,28 @@ final class Host: ObservableObject {
             var last = ""
             do {
                 for try await line in output.fileHandleForReading.bytes.lines {
+                    if service, line.hasPrefix("LEVEL ") {
+                        if let db = Double(line.dropFirst(6).trimmingCharacters(in: .whitespaces)) {
+                            levelDb = db
+                        }
+                        continue
+                    }
+                    if !service, line.hasPrefix("PROGRESS ") {
+                        let rest = line.dropFirst(9)
+                        if let space = rest.firstIndex(of: " "),
+                           let pct = Double(rest[..<space]) {
+                            progress = min(max(pct / 100.0, 0.0), 1.0)
+                            let msg = String(rest[rest.index(after: space)...])
+                            status = msg
+                            last = msg
+                            continue
+                        }
+                    }
                     last = line
                     if service, line.hasPrefix("同一局域网打开 "), let address = line.split(separator: " ").last {
                         link = URL(string: String(address))
+                    } else if service, line.hasPrefix("备用局域网地址 "), let address = line.split(separator: " ").last {
+                        secondaryLink = URL(string: String(address))
                     }
                     status = line
                     appendLog(line)
@@ -144,7 +203,10 @@ final class Host: ObservableObject {
             child = nil
             busy = false
             running = false
+            progress = nil
+            levelDb = nil
             link = nil
+            secondaryLink = nil
             if stopRequested {
                 status = "已停止"
                 isError = false
@@ -182,23 +244,57 @@ final class Host: ObservableObject {
     }
 
     func selectPacks() {
-        guard let path = choose("选择包含 radio、music、npc、police 的文件夹", folder: true).first else { return }
-        guard ready(path) else { setError("目录缺少四库文件"); return }
+        guard let path = choose("选择包含 radio、music、npc（可选 police）的文件夹", folder: true).first else { return }
+        guard baseReady(path) else { setError("目录缺少基础三库文件（radio / music / npc）"); return }
         UserDefaults.standard.set(path.path, forKey: "packs")
-        status = "已选择四库"
+        status = policeReady(path) ? "已选择完整四库" : "已选择基础三库"
         isError = false
-        appendLog("已选择四库：\(path.path)")
+        appendLog("\(status)：\(path.path)")
         revision += 1
     }
 
-    func installPacks(local: Bool) {
+    func installBasePacks(local: Bool) {
         let dest = support.appendingPathComponent("packs")
-        if ready(dest) {
+        if baseReady(dest) {
             UserDefaults.standard.removeObject(forKey: "packs")
             revision += 1
-            status = "已使用本机资源"
+            status = "已切换至本机资源"
             isError = false
             appendLog("已切换至本机资源：\(dest.path)")
+            return
+        }
+        var args = [resources.appendingPathComponent("setup.py").path, "base", dest.path]
+        if local {
+            guard let base = choose("选择 base_packs.zip", types: [.zip]).first else { return }
+            args = [resources.appendingPathComponent("install_packs.py").path, "--base-only", base.path, "--dest", dest.path]
+        }
+        run(args) { UserDefaults.standard.removeObject(forKey: "packs") }
+    }
+
+    func installPolicePack(local: Bool) {
+        let dest = packs
+        guard baseReady(dest) else { setError("请先安装基础三库"); return }
+        var args = [resources.appendingPathComponent("setup.py").path, "police", dest.path]
+        if local {
+            guard let police = choose("选择 police_pack.zip", types: [.zip]).first else { return }
+            args = [resources.appendingPathComponent("install_packs.py").path, "--add-police", police.path, "--dest", dest.path]
+        }
+        run(args)
+    }
+
+    func installFullPacks(local: Bool) {
+        let dest = support.appendingPathComponent("packs")
+        if fullReady(dest) {
+            UserDefaults.standard.removeObject(forKey: "packs")
+            revision += 1
+            status = "已使用本机完整四库"
+            isError = false
+            appendLog("已切换至本机完整四库：\(dest.path)")
+            return
+        }
+        if baseReady(dest) && !local {
+            UserDefaults.standard.removeObject(forKey: "packs")
+            installPolicePack(local: false)
             return
         }
         var args = [resources.appendingPathComponent("setup.py").path, "packs", dest.path]
@@ -230,10 +326,28 @@ final class Host: ObservableObject {
         revision += 1
     }
 
-    func start(source: String, fft: Bool, asr: Bool) {
-        guard ready(packs) else { setError("请先安装或选择四库"); return }
-        var args = [resources.appendingPathComponent("server.py").path, "--packs", packs.path]
-        if fft { args += ["--police-fft"] }
+    private func preferredWhisperExecutable() -> String {
+        let serverBin = resources.appendingPathComponent("bin/whisper-server")
+        if FileManager.default.isExecutableFile(atPath: serverBin.path) {
+            return serverBin.path
+        }
+        return resources.appendingPathComponent("bin/whisper-cli").path
+    }
+
+    func start(
+        source: String,
+        micDevice: String,
+        fft: Bool,
+        asr: Bool,
+        translateEnabled: Bool,
+        translateURL: String,
+        translateModel: String,
+        translateToken: String
+    ) {
+        guard baseReady(packs) else { setError("请先安装或选择基础字幕库"); return }
+        var args = [resources.appendingPathComponent("server.py").path, "--packs", packs.path, "--emit-level"]
+        var extraEnv: [String: String] = [:]
+        if fft && policeReady(packs) { args += ["--police-fft"] }
         if source == "app" {
             guard let app = selectedApp, let id = Bundle(url: app)?.bundleIdentifier else {
                 setError("请选择正在运行的应用"); return
@@ -242,14 +356,37 @@ final class Host: ObservableObject {
         } else if source == "file" {
             guard let file else { setError("请选择录音或视频"); return }
             args += ["--file", file.path]
+        } else if !micDevice.isEmpty && micDevice != "default" {
+            args += ["--device", micDevice]
         }
         if asr {
             guard FileManager.default.isReadableFile(atPath: model.path) else {
-                downloadModel { self.start(source: source, fft: fft, asr: true) }; return
+                downloadModel {
+                    self.start(
+                        source: source,
+                        micDevice: micDevice,
+                        fft: fft,
+                        asr: true,
+                        translateEnabled: translateEnabled,
+                        translateURL: translateURL,
+                        translateModel: translateModel,
+                        translateToken: translateToken
+                    )
+                }
+                return
             }
-            args += ["--asr-model", model.path, "--whisper-cli", resources.appendingPathComponent("bin/whisper-cli").path]
+            args += ["--asr-model", model.path, "--whisper-cli", preferredWhisperExecutable()]
+            let trimmedURL = translateURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedModel = translateModel.trimmingCharacters(in: .whitespacesAndNewlines)
+            if translateEnabled && !trimmedURL.isEmpty && !trimmedModel.isEmpty {
+                args += ["--translate-url", trimmedURL, "--translate-model", trimmedModel]
+                let trimmedToken = translateToken.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmedToken.isEmpty {
+                    extraEnv["SUBTITLE_TRANSLATE_KEY"] = trimmedToken
+                }
+            }
         }
-        run(args, service: true)
+        run(args, service: true, extraEnv: extraEnv)
     }
 }
 
@@ -259,21 +396,36 @@ final class Host: ObservableObject {
 struct SubtitleConsole: App {
     @StateObject private var host = Host()
     @State private var source = "mic"
+    @AppStorage("selectedMic") private var selectedMic = "default"
     @AppStorage("useFFT") private var fft = true
     @AppStorage("useASR") private var asr = true
+    @AppStorage("useTranslate") private var translateEnabled = false
+    @AppStorage("translateURL") private var translateURL = ""
+    @AppStorage("translateModel") private var translateModel = ""
+    @State private var translateToken = ""
 
     var body: some Scene {
         Window("游戏字幕 · Mac 主机", id: "host") {
-            ConsoleView(host: host, source: $source, fft: $fft, asr: $asr)
-                .preferredColorScheme(.dark)
-                .frame(minWidth: 430, idealWidth: 560, maxWidth: .infinity,
-                       minHeight: 400, idealHeight: 650, maxHeight: .infinity)
-                .onDisappear { host.stop() }
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
-                    host.stop()
-                }
+            ConsoleView(
+                host: host,
+                source: $source,
+                selectedMic: $selectedMic,
+                fft: $fft,
+                asr: $asr,
+                translateEnabled: $translateEnabled,
+                translateURL: $translateURL,
+                translateModel: $translateModel,
+                translateToken: $translateToken
+            )
+            .preferredColorScheme(.dark)
+            .frame(minWidth: 440, idealWidth: 580, maxWidth: .infinity,
+                   minHeight: 420, idealHeight: 700, maxHeight: .infinity)
+            .onDisappear { host.stop() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                host.stop()
+            }
         }
-        .defaultSize(width: 560, height: 650)
+        .defaultSize(width: 580, height: 700)
         .windowResizability(.contentMinSize)
     }
 }
@@ -456,18 +608,32 @@ private struct ConsoleView: View {
     @Environment(\.openURL) private var openURL
     @ObservedObject var host: Host
     @Binding var source: String
+    @Binding var selectedMic: String
     @Binding var fft: Bool
     @Binding var asr: Bool
+    @Binding var translateEnabled: Bool
+    @Binding var translateURL: String
+    @Binding var translateModel: String
+    @Binding var translateToken: String
 
     @State private var copiedLink = false
     @State private var copiedLogs = false
     @State private var showLogs = false
+    @State private var useSecondaryLink = false
     @State private var copyResetTask: Task<Void, Never>?
     @State private var logCopyResetTask: Task<Void, Never>?
 
-    private var packsReady: Bool { host.ready(host.packs) }
+    private var baseReady: Bool { host.baseReady(host.packs) }
+    private var policeReady: Bool { host.policeReady(host.packs) }
     private var isLive: Bool { host.running && host.link != nil }
     private var selectedSource: AudioSourceOption { AudioSourceOption(rawValue: source) ?? .mic }
+
+    private var activeURL: URL? {
+        if useSecondaryLink, let secondary = host.secondaryLink {
+            return secondary
+        }
+        return host.link
+    }
 
     private var sourceMissingTarget: String? {
         switch selectedSource {
@@ -497,7 +663,7 @@ private struct ConsoleView: View {
     private var activeSourceLabel: String {
         switch selectedSource {
         case .mic:
-            return "Mac 麦克风"
+            return (selectedMic.isEmpty || selectedMic == "default") ? "系统默认麦克风" : selectedMic
         case .app:
             if let app = host.selectedApp {
                 return app.deletingPathExtension().lastPathComponent
@@ -509,9 +675,9 @@ private struct ConsoleView: View {
     }
 
     private var configSummary: String {
-        var parts = [activeSourceLabel]
-        if fft { parts.append("警台 FFT") }
-        parts.append(asr ? "人声听写" : "仅四库匹配")
+        var parts = [activeSourceLabel, policeReady ? "四库" : "基础三库"]
+        if fft && policeReady { parts.append("警台 FFT") }
+        if asr { parts.append(translateEnabled ? "人声听写+中文翻译" : "人声听写") }
         return parts.joined(separator: " · ")
     }
 
@@ -555,6 +721,7 @@ private struct ConsoleView: View {
         .onChange(of: host.link) { newLink in
             if newLink == nil {
                 copiedLink = false
+                useSecondaryLink = false
                 copyResetTask?.cancel()
             }
         }
@@ -582,7 +749,7 @@ private struct ConsoleView: View {
         if isLive { return .live }
         if host.busy { return .busy(host.running ? "启动中" : "准备中") }
         if host.isError { return .error }
-        if !packsReady { return .setup }
+        if !baseReady { return .setup }
         return .ready
     }
 
@@ -590,11 +757,11 @@ private struct ConsoleView: View {
 
     private var broadcastStage: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if let url = host.link, host.running {
+            if let url = activeURL, host.running {
                 liveStage(url: url)
             } else if host.busy {
                 busyStage
-            } else if !packsReady {
+            } else if !baseReady {
                 setupStage
             } else {
                 readyStage
@@ -626,10 +793,10 @@ private struct ConsoleView: View {
                     .foregroundColor(ConsoleTheme.accent)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("安装字幕四库以开始")
+                    Text("安装字幕库以开始")
                         .font(.headline)
                         .foregroundColor(ConsoleTheme.inkPrimary)
-                    Text("首次使用需安装 radio、music、npc、police 四个字幕库（约 2.01 GiB，请预留 5 GiB 空间）。")
+                    Text("可先下载约 141 MB 的基础三库（电台 / 音乐 / NPC）直接开用，警用电台扩展包（1.87 GB）可随时追加。")
                         .font(.subheadline)
                         .foregroundColor(ConsoleTheme.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -637,32 +804,45 @@ private struct ConsoleView: View {
             }
 
             Button {
-                host.installPacks(local: false)
+                host.installBasePacks(local: false)
             } label: {
-                Label(host.defaultPacksInstalled ? "使用本机默认四库" : "下载四库（2.01 GiB）",
-                      systemImage: host.defaultPacksInstalled ? "folder" : "arrow.down.circle")
+                Label(
+                    host.defaultBaseInstalled ? "使用本机默认字幕库" : "快速安装：基础三库（141 MB）",
+                    systemImage: host.defaultBaseInstalled ? "folder" : "bolt.fill"
+                )
             }
             .buttonStyle(ConsolePrimaryButtonStyle(fillsWidth: true))
             .keyboardShortcut(.defaultAction)
 
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
-                    if !host.defaultPacksInstalled { importZipButton(fillsWidth: true) }
+                    if !host.defaultFullInstalled { fullDownloadButton(fillsWidth: true) }
+                    importZipButton(fillsWidth: true)
                     selectFolderButton(fillsWidth: true)
                 }
                 VStack(spacing: 8) {
-                    if !host.defaultPacksInstalled { importZipButton(fillsWidth: true) }
+                    if !host.defaultFullInstalled { fullDownloadButton(fillsWidth: true) }
+                    importZipButton(fillsWidth: true)
                     selectFolderButton(fillsWidth: true)
                 }
             }
         }
     }
 
+    private func fullDownloadButton(fillsWidth: Bool) -> some View {
+        Button {
+            host.installFullPacks(local: false)
+        } label: {
+            Label("下载完整四库（2.01 GB）", systemImage: "arrow.down.circle")
+        }
+        .buttonStyle(ConsoleSecondaryButtonStyle(fillsWidth: fillsWidth))
+    }
+
     private func importZipButton(fillsWidth: Bool) -> some View {
         Button {
-            host.installPacks(local: true)
+            host.installBasePacks(local: true)
         } label: {
-            Label("导入 ZIP…", systemImage: "doc.zipper")
+            Label("导入基础 ZIP…", systemImage: "doc.zipper")
         }
         .buttonStyle(ConsoleSecondaryButtonStyle(fillsWidth: fillsWidth))
     }
@@ -702,14 +882,26 @@ private struct ConsoleView: View {
             }
 
             Button {
-                if sourceMissingTarget != nil { chooseSourceTarget() }
-                else { host.start(source: source, fft: fft, asr: asr) }
+                if sourceMissingTarget != nil {
+                    chooseSourceTarget()
+                } else {
+                    host.start(
+                        source: source,
+                        micDevice: selectedMic,
+                        fft: fft,
+                        asr: asr,
+                        translateEnabled: translateEnabled,
+                        translateURL: translateURL,
+                        translateModel: translateModel,
+                        translateToken: translateToken
+                    )
+                }
             } label: {
                 Label(sourceMissingTarget ?? "启动字幕服务", systemImage: sourceMissingTarget == nil ? "play.fill" : "folder")
             }
             .buttonStyle(ConsolePrimaryButtonStyle(fillsWidth: true))
             .keyboardShortcut(.defaultAction)
-            .disabled(!packsReady)
+            .disabled(!baseReady)
         }
     }
 
@@ -743,6 +935,23 @@ private struct ConsoleView: View {
                     }
                     .buttonStyle(ConsoleSecondaryButtonStyle())
                     .keyboardShortcut(.cancelAction)
+                }
+            }
+
+            if let progress = host.progress {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("下载进度")
+                            .font(.caption)
+                            .foregroundColor(ConsoleTheme.inkSecondary)
+                        Spacer()
+                        Text("\(Int((progress * 100).rounded()))%")
+                            .font(.system(.caption, design: .monospaced).weight(.semibold))
+                            .foregroundColor(ConsoleTheme.accent)
+                    }
+                    ProgressView(value: progress)
+                        .progressViewStyle(.linear)
+                        .tint(ConsoleTheme.accent)
                 }
             }
 
@@ -793,13 +1002,24 @@ private struct ConsoleView: View {
                 .buttonStyle(ConsoleStopButtonStyle())
             }
 
+            AudioLevelMeter(levelDb: host.levelDb)
+
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 16) {
                     ConnectionCode(url: url)
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("用 iPhone 或 iPad 扫码")
-                            .font(.headline)
-                            .foregroundColor(ConsoleTheme.inkPrimary)
+                        HStack(spacing: 8) {
+                            Text("用 iPhone 或 iPad 扫码")
+                                .font(.headline)
+                                .foregroundColor(ConsoleTheme.inkPrimary)
+                            if host.secondaryLink != nil {
+                                Button(useSecondaryLink ? "切回 IP 地址" : "改用 .local") {
+                                    useSecondaryLink.toggle()
+                                    copiedLink = false
+                                }
+                                .buttonStyle(ConsoleSecondaryButtonStyle(compact: true))
+                            }
+                        }
                         Text("连接同一 Wi-Fi，也可以在 Safari 输入网址。")
                             .font(.caption)
                             .foregroundColor(ConsoleTheme.inkSecondary)
@@ -836,7 +1056,9 @@ private struct ConsoleView: View {
                     .strokeBorder(ConsoleTheme.hairline, lineWidth: 1)
             )
 
-            if !host.status.isEmpty && !host.status.hasPrefix("同一局域网打开 ") {
+            if !host.status.isEmpty
+                && !host.status.hasPrefix("同一局域网打开 ")
+                && !host.status.hasPrefix("备用局域网地址 ") {
                 HStack(spacing: 6) {
                     Image(systemName: "info.circle")
                         .font(.caption)
@@ -956,12 +1178,46 @@ private struct ConsoleView: View {
 
             switch selectedSource {
             case .mic:
+                HStack(spacing: 10) {
+                    Image(systemName: "mic.fill")
+                        .font(.callout)
+                        .foregroundColor(ConsoleTheme.accent)
+                        .frame(width: 20)
+                        .accessibilityHidden(true)
+                    Picker("麦克风设备", selection: $selectedMic) {
+                        Text("系统默认麦克风").tag("default")
+                        ForEach(host.microphones, id: \.self) { name in
+                            Text(name).tag(name)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Button {
+                        host.refreshMicrophones()
+                    } label: {
+                        Label("刷新", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(ConsoleSecondaryButtonStyle(compact: true))
+                    .help("重新扫描已连接的麦克风设备")
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(ConsoleTheme.well)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(ConsoleTheme.hairline, lineWidth: 1)
+                )
+
                 HStack(spacing: 7) {
                     Image(systemName: "info.circle")
                         .font(.caption)
                         .foregroundColor(ConsoleTheme.inkTertiary)
                         .accessibilityHidden(true)
-                    Text("收听 macOS 默认麦克风；首次使用需授权麦克风权限。")
+                    Text("将麦克风靠近电视音箱；启动后可在上方实时观察输入音量条。")
                         .font(.caption)
                         .foregroundColor(ConsoleTheme.inkSecondary)
                 }
@@ -1063,7 +1319,7 @@ private struct ConsoleView: View {
 
             SettingToggleRow(
                 title: "启用警台 FFT 加速",
-                subtitle: "加快警用电台的波形匹配",
+                subtitle: policeReady ? "加快警用电台的波形匹配" : "安装警用电台扩展包后自动生效",
                 isOn: $fft
             )
 
@@ -1075,34 +1331,67 @@ private struct ConsoleView: View {
             VStack(alignment: .leading, spacing: 10) {
                 SettingToggleRow(
                     title: "同时生成本地人声听写（原文）",
-                    subtitle: "未入库对白由本地 whisper.cpp 实时转写",
+                    subtitle: "未入库对白由本地常驻 Whisper 实时转写",
                     isOn: $asr
                 )
 
                 if asr {
-                    HStack(spacing: 8) {
-                        Image(systemName: host.modelReady ? "checkmark.circle.fill" : "arrow.down.circle")
-                            .font(.caption)
-                            .foregroundColor(host.modelReady ? ConsoleTheme.live : ConsoleTheme.warning)
-                            .accessibilityHidden(true)
-                        if host.modelReady {
-                            Text(host.model.lastPathComponent)
-                                .font(.system(.caption, design: .monospaced))
-                                .foregroundColor(ConsoleTheme.inkSecondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                                .help(host.model.path)
-                        } else {
-                            Text("首次启动将自动下载默认模型（约 60 MB）")
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            Image(systemName: host.modelReady ? "checkmark.circle.fill" : "arrow.down.circle")
                                 .font(.caption)
-                                .foregroundColor(ConsoleTheme.inkSecondary)
-                                .lineLimit(2)
+                                .foregroundColor(host.modelReady ? ConsoleTheme.live : ConsoleTheme.warning)
+                                .accessibilityHidden(true)
+                            if host.modelReady {
+                                Text(host.model.lastPathComponent)
+                                    .font(.system(.caption, design: .monospaced))
+                                    .foregroundColor(ConsoleTheme.inkSecondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                    .help(host.model.path)
+                            } else {
+                                Text("首次启动将自动下载默认模型（约 60 MB）")
+                                    .font(.caption)
+                                    .foregroundColor(ConsoleTheme.inkSecondary)
+                                    .lineLimit(2)
+                            }
+                            Spacer(minLength: 8)
+                            Button("选择模型…") {
+                                host.selectModel()
+                            }
+                            .buttonStyle(ConsoleSecondaryButtonStyle(compact: true))
                         }
-                        Spacer(minLength: 8)
-                        Button("选择模型…") {
-                            host.selectModel()
+
+                        SettingToggleRow(
+                            title: "为库外听写补充实时中文翻译（可选）",
+                            subtitle: "兼容本地 Ollama / LM Studio 或任意 OpenAI 接口",
+                            isOn: $translateEnabled
+                        )
+
+                        if translateEnabled {
+                            VStack(alignment: .leading, spacing: 8) {
+                                TextField("接口地址（如 http://localhost:11434/v1）", text: $translateURL)
+                                    .textFieldStyle(.roundedBorder)
+                                    .font(.system(.caption, design: .monospaced))
+                                HStack(spacing: 8) {
+                                    TextField("模型名称（如 qwen2.5:3b）", text: $translateModel)
+                                        .textFieldStyle(.roundedBorder)
+                                        .font(.system(.caption, design: .monospaced))
+                                    SecureField("访问令牌（本地模型可留空）", text: $translateToken)
+                                        .textFieldStyle(.roundedBorder)
+                                        .font(.system(.caption, design: .monospaced))
+                                }
+                            }
+                            .padding(10)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(ConsoleTheme.well)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(ConsoleTheme.hairline, lineWidth: 1)
+                            )
                         }
-                        .buttonStyle(ConsoleSecondaryButtonStyle(compact: true))
                     }
                     .padding(.leading, 12)
                     .overlay(alignment: .leading) {
@@ -1122,20 +1411,34 @@ private struct ConsoleView: View {
                 sectionHeader("字幕资源")
                 HStack(spacing: 5) {
                     Circle()
-                        .fill(packsReady ? ConsoleTheme.live : ConsoleTheme.warning)
+                        .fill(baseReady ? ConsoleTheme.live : ConsoleTheme.warning)
                         .frame(width: 6, height: 6)
                         .accessibilityHidden(true)
-                    Text(packsReady ? "四库已就绪" : "首次使用需安装")
+                    Text(policeReady ? "四库已就绪" : (baseReady ? "基础三库已就绪" : "首次使用需安装"))
                         .font(.caption.weight(.medium))
-                        .foregroundColor(packsReady ? ConsoleTheme.live : ConsoleTheme.warning)
+                        .foregroundColor(baseReady ? ConsoleTheme.live : ConsoleTheme.warning)
                 }
                 Spacer(minLength: 8)
+                if baseReady && !policeReady {
+                    Button("追加警台库（1.87 GB）") {
+                        host.installPolicePack(local: false)
+                    }
+                    .buttonStyle(ConsoleSecondaryButtonStyle(compact: true))
+                }
                 Menu {
-                    if !host.defaultPacksInstalled {
-                        Button("下载四库（2.01 GiB）") { host.installPacks(local: false) }
-                        Button("导入原版 ZIP…") { host.installPacks(local: true) }
-                    } else if host.hasCustomPacks {
-                        Button("使用本机默认四库") { host.installPacks(local: false) }
+                    if !host.defaultBaseInstalled {
+                        Button("下载基础三库（141 MB）") { host.installBasePacks(local: false) }
+                        Button("下载完整四库（2.01 GB）") { host.installFullPacks(local: false) }
+                        Button("导入基础 ZIP…") { host.installBasePacks(local: true) }
+                        Button("同时导入四库 ZIP…") { host.installFullPacks(local: true) }
+                    } else {
+                        if !policeReady {
+                            Button("下载警台扩展包（1.87 GB）") { host.installPolicePack(local: false) }
+                            Button("导入警台 ZIP…") { host.installPolicePack(local: true) }
+                        }
+                        if host.hasCustomPacks {
+                            Button("切回本机默认目录") { host.installBasePacks(local: false) }
+                        }
                     }
                     Button {
                         host.selectPacks()
@@ -1144,7 +1447,7 @@ private struct ConsoleView: View {
                     }
                 } label: {
                     HStack(spacing: 5) {
-                        Text("管理四库")
+                        Text("管理资源")
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.caption2)
                     }
@@ -1301,6 +1604,74 @@ private struct ConsoleView: View {
 }
 
 // MARK: - Reusable Subviews
+
+private struct AudioLevelMeter: View {
+    let levelDb: Double?
+
+    private var normalized: Double {
+        guard let db = levelDb, db.isFinite else { return 0 }
+        return min(max((db + 70.0) / 70.0, 0.0), 1.0)
+    }
+
+    private var label: String {
+        guard let db = levelDb, db.isFinite else { return "等待音频信号…" }
+        if db < -62 { return "静音 / 未收到声音" }
+        if db < -42 { return "音量偏小（建议靠近音箱）" }
+        if db > -6 { return "音量偏大" }
+        return "收音正常"
+    }
+
+    private var barColor: Color {
+        guard let db = levelDb, db.isFinite else { return ConsoleTheme.inkTertiary }
+        if db < -62 { return ConsoleTheme.inkTertiary }
+        if db < -42 { return ConsoleTheme.warning }
+        if db > -6 { return ConsoleTheme.danger }
+        return ConsoleTheme.live
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                HStack(spacing: 5) {
+                    Image(systemName: "waveform")
+                        .font(.caption2)
+                        .foregroundColor(barColor)
+                        .accessibilityHidden(true)
+                    Text(label)
+                        .font(.caption)
+                        .foregroundColor(ConsoleTheme.inkSecondary)
+                }
+                Spacer()
+                if let db = levelDb, db.isFinite {
+                    Text(String(format: "%.0f dB", db))
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundColor(ConsoleTheme.inkTertiary)
+                }
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(ConsoleTheme.controlFill)
+                    Capsule()
+                        .fill(barColor)
+                        .frame(width: max(4, geo.size.width * normalized))
+                        .animation(.easeOut(duration: 0.14), value: normalized)
+                }
+            }
+            .frame(height: 6)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(ConsoleTheme.well)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(ConsoleTheme.hairline, lineWidth: 1)
+        )
+    }
+}
 
 private struct StatusPill: View {
     enum State {

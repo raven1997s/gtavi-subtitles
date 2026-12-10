@@ -73,7 +73,8 @@ def main(recognize, extract):
             for flag in flags:
                 lines = subprocess.check_output(args + flag, input=pcm).splitlines()
                 ready, *steps = map(json.loads, lines)
-                assert ready == {"ready": True}
+                assert ready == {"ready": True, "libraries": list(LIBRARIES)}, ready
+                assert all(isinstance(s.get("level_db"), (int, float)) for s in steps)
                 locks = [s for s in steps if s["locked"]]
                 assert locks and all((s["lib"], s["track"]) == (lib, 1) for s in locks), (lib, locks)
                 assert all(0 < s["pos_time"] <= s["time"] for s in locks)
@@ -87,9 +88,16 @@ def main(recognize, extract):
         assert any(e["locked"] and e["time"] - e["pos_time"] > 0.20 for e in map(json.loads, coasting))
         bad = subprocess.run(args, input=b"\0", capture_output=True)
         assert bad.returncode and b"Truncated PCM" in bad.stderr
+        # Police library is optional: removing it should still start with the three base libraries.
         (root / "police" / "fp_index.bin").unlink()
+        base_lines = subprocess.check_output(args, input=tracks[0]).splitlines()
+        base_ready, *base_steps = map(json.loads, base_lines)
+        assert base_ready == {"ready": True, "libraries": ["radio", "music", "npc"]}, base_ready
+        assert any(s["locked"] and (s["lib"], s["track"]) == ("radio", 1) for s in base_steps)
+        # Missing a required base library must still fail before emitting ready.
+        (root / "radio" / "fp_index.bin").unlink()
         bad = subprocess.run(args, input=b"", capture_output=True)
-        assert bad.returncode and b"police" in bad.stderr and not bad.stdout
+        assert bad.returncode and b"radio" in bad.stderr and not bad.stdout
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
-# Mac 主机与 iPhone / iPad 局域网字幕
+# Mac 命令行字幕指南
 
-Mac mini 或 Mac 读取游戏声音，在本机识别电台节目、歌曲、NPC 对话和警台播报。同一 Wi-Fi 下的苹果设备用 Safari 看中英字幕，可以浏览整轨、调整字幕快慢。手机只接收字幕和时间位置，四个资源库放在 Mac 上。
+Mac 读取游戏声音，在本机识别电台节目、歌曲、NPC 对话和警台播报。Mac 的浏览器和同一局域网下的 iPhone、iPad 都可以看中英字幕、浏览整轨并调整字幕快慢。手机只接收字幕和时间位置，四个资源库放在 Mac 上。
 
 图形化操作可直接使用 Mac 安装包；Windows / Linux 或 Docker Desktop 用户参见 Docker 版。[Mac 图形版](gui/README.md) · [Docker 版](../docker/README.md)
 
@@ -21,7 +21,9 @@ python3 mac/install_packs.py ~/Downloads/base_packs.zip ~/Downloads/police_pack.
 ./mac/start.command --police-fft
 ```
 
-默认使用 Mac 当前的音频输入。首次使用麦克风时按 macOS 提示授权。部分 Mac mini 需要接入 USB 麦克风、支持麦克风的耳机或已有音频采集设备；也可以用下方的应用声音模式。终端打印形如 `http://my-mac.local:8765/` 的地址。保持终端打开，在同一局域网的 iPhone 或 iPad 用 Safari 访问该地址。若 .local 名称无法解析，换成 Mac 在「系统设置 → 网络」中显示的局域网 IP。macOS 防火墙询问时允许局域网入站连接。
+默认使用 Mac 当前的音频输入。首次使用麦克风时按 macOS 提示授权。Mac mini 可以接入 USB 麦克风、带麦克风的耳机或已有音频采集设备。声音已经在 Mac 上播放时，也可以用下方的应用声音模式。
+
+保持终端打开，在本机浏览器访问 `http://localhost:8765/` 即可看字幕。用 iPhone 或 iPad 时，连到同一局域网，在 Safari 打开终端打印的网址，例如 `http://my-mac.local:8765/`。若 `.local` 名称无法解析，换成 Mac 在「系统设置 → 网络」中显示的局域网 IP。macOS 防火墙询问时允许局域网入站连接。
 
 网页显示「监听中」后，播放已入库的内容。锁定后会显示所属资源库、双语台词和说话人；「整轨字幕」可手动浏览，「字幕同步」用来补偿电视相对于 Mac 音源的快慢。回放结束、信号中断或断开连接时会清掉旧字幕。按 Ctrl+C 停止主机。
 

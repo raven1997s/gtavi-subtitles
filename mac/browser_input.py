@@ -5,9 +5,12 @@ import threading
 
 
 class Recording:
-    def __init__(self, channels):
+    def __init__(self, channels, sample_rate=48000):
+        if not (8000 <= sample_rate <= 192000):
+            raise ValueError("不支持的浏览器音频采样率")
         self.id = secrets.token_urlsafe(18)
         self.channels = channels
+        self.sample_rate = sample_rate
         self.seq = 0
         self.blocks = deque()
         self.changed = threading.Condition()
@@ -44,11 +47,11 @@ class BrowserInput:
         self.changed = threading.Condition()
         self.current = None
 
-    def start(self):
+    def start(self, sample_rate=48000):
         with self.changed:
             if self.current is not None:
                 raise ValueError("主机已有音频输入，请稍后再试")
-            self.current = Recording(self.channels)
+            self.current = Recording(self.channels, sample_rate=sample_rate)
             self.changed.notify()
             return self.current
 

@@ -1,12 +1,13 @@
 services:
   subtitles:
-    image: ${SUBTITLE_IMAGE:-ghcr.io/raven1997s/gtavi-subtitles:lan-1.2.1}
+    image: ${SUBTITLE_IMAGE:-ghcr.io/raven1997s/gtavi-subtitles:lan-1.3.0}
     build: .
     init: true
     ports:
       - "8765:8765"
     environment:
       SUBTITLE_ASR: ${SUBTITLE_ASR:-1}
+      SUBTITLE_POLICE: ${SUBTITLE_POLICE:-1}
     volumes:
       - ${SUBTITLE_DATA:-./resources}:/data
       - ${SUBTITLE_MEDIA:-./media}:/media:ro

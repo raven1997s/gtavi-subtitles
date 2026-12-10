@@ -24,6 +24,7 @@
       <nav class="quick-nav" aria-label="字幕工具">
         <button id="toggle-transcript" type="button" aria-controls="transcript" aria-expanded="false" hidden>整轨</button>
         <button id="toggle-speech" type="button" aria-controls="speech-panel" aria-expanded="false">听写</button>
+        <button id="toggle-display" type="button" aria-controls="display-panel" aria-expanded="false">显示</button>
         <button id="toggle-sync" type="button" aria-controls="sync" aria-expanded="false">同步</button>
       </nav>
       <div id="connection" role="status" aria-live="polite"><i aria-hidden="true"></i><span>连接中</span></div>
@@ -55,6 +56,34 @@
         <details id="speech-panel">
           <summary>持续人声听写</summary>
           <p id="heard" aria-live="polite" aria-atomic="true">等待人声</p>
+        </details>
+        <details id="display-panel">
+          <summary>显示设置</summary>
+          <div class="settings display-settings">
+            <div class="pref-group">
+              <span class="pref-label">字号大小</span>
+              <div class="segmented" role="group" aria-label="字号大小">
+                <button type="button" data-font-size="sm">小</button>
+                <button type="button" data-font-size="md" aria-pressed="true">标准</button>
+                <button type="button" data-font-size="lg">大</button>
+                <button type="button" data-font-size="xl">特大</button>
+              </div>
+            </div>
+            <div class="pref-group">
+              <span class="pref-label">字幕语言</span>
+              <div class="segmented" role="group" aria-label="字幕语言">
+                <button type="button" data-lang-mode="bilingual" aria-pressed="true">中英双语</button>
+                <button type="button" data-lang-mode="zh-only">仅中文</button>
+              </div>
+            </div>
+            <div class="pref-row">
+              <div>
+                <span class="pref-label">纯黑 OLED 模式</span>
+                <p class="pref-hint">暗室观影更护眼，降低屏幕烧屏风险</p>
+              </div>
+              <button id="toggle-oled" type="button" class="pill-toggle" role="switch" aria-checked="false">关闭</button>
+            </div>
+          </div>
         </details>
         <details id="sync">
           <summary>字幕同步</summary>

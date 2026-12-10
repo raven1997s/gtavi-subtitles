@@ -1,8 +1,10 @@
 """Serve bilingual subtitles from a Mac on the local network (Python 3.9+)."""
 import argparse
 from contextlib import ExitStack, closing
+import errno
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os
 from pathlib import Path
 import secrets
 import shutil
@@ -19,8 +21,41 @@ from urllib.parse import urlsplit
 from browser_input import BrowserInput
 
 HERE = Path(__file__).resolve().parent
+BASE_LIBRARIES = ("radio", "music", "npc")
 LIBRARIES = ("radio", "music", "npc", "police")
 WEB = HERE / "web"
+
+
+def detect_lan_ipv4():
+    """Return the active local network IPv4 address without sending network traffic."""
+    for target in (("192.0.2.1", 80), ("10.255.255.255", 1)):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect(target)
+                ip = s.getsockname()[0]
+                if ip and not ip.startswith("127."):
+                    return ip
+        except OSError:
+            continue
+    return None
+
+
+def bind_server(bind_host, port, strict_port=False):
+    """Bind SubtitleServer on port, falling back up to +10 ports on EADDRINUSE."""
+    limit = 1 if (strict_port or port == 0) else 11
+    last_err = None
+    for offset in range(limit):
+        candidate = port + offset
+        try:
+            server = SubtitleServer((bind_host, candidate), Handler)
+            if offset > 0:
+                print(f"端口 {port} 已被占用，已自动改用端口 {candidate}。", flush=True)
+            return server
+        except OSError as err:
+            last_err = err
+            if err.errno != errno.EADDRINUSE or offset == limit - 1:
+                raise
+    raise last_err
 
 
 def read_track(db, library, number):
@@ -111,8 +146,10 @@ class Handler(BaseHTTPRequestHandler):
             action = urlsplit(self.path).path
             length = int(self.headers.get("Content-Length", "0"))
             if action == "/input/start" and length == 0:
-                rec = source.start()
-                body = json.dumps({"session": rec.id, "channels": rec.channels}).encode()
+                rate_header = self.headers.get("X-Sample-Rate")
+                sample_rate = int(rate_header) if rate_header else 48000
+                rec = source.start(sample_rate=sample_rate)
+                body = json.dumps({"session": rec.id, "channels": rec.channels, "sample_rate": rec.sample_rate}).encode()
             else:
                 rec = source.current
                 if rec is None or self.headers.get("X-Session") != rec.id:
@@ -194,20 +231,23 @@ def stop_child(child):
 
 
 class SpeechTimeline:
-    """Publish ASR only after the four-library engine has examined the same audio."""
-    def __init__(self, feed, speech=None):
+    """Publish ASR only after the library engine has examined the same audio."""
+    def __init__(self, feed, speech=None, translator=None):
         self.feed = feed
         self.speech = speech
+        self.translator = translator
         self.lock = threading.Lock()
         self.time = 0.0
         self.last_locked = -1.0
         self.pending = None
+        self._seq = 0
 
     def caption(self, start, end, text):
+        cleaned = text.strip()
         with self.lock:
-            if self.speech is not None and text.strip():
-                self.speech.publish(dict(blank("transcribing"), src=text.strip(), zh=""))
-            self.pending = (start, end, text)
+            if self.speech is not None and cleaned:
+                self.speech.publish(dict(blank("transcribing"), src=cleaned, zh=""))
+            self.pending = (start, end, cleaned)
             self._flush()
 
     def advance(self, event):
@@ -217,6 +257,16 @@ class SpeechTimeline:
                 self.last_locked = self.time
             self._flush()
 
+    def _translate_async(self, seq, src):
+        zh = self.translator.translate(src)
+        if not zh:
+            return
+        with self.lock:
+            if seq != self._seq:
+                return
+            if self.feed.state.get("status") == "transcribing" and self.feed.state.get("src") == src:
+                self.feed.publish(dict(blank("transcribing"), src=src, zh=zh))
+
     def _flush(self):
         if not self.pending:
             return
@@ -224,18 +274,35 @@ class SpeechTimeline:
         if self.time + 0.001 < end:
             return
         self.pending = None
-        if start >= self.last_locked and self.time - end <= 15 and text.strip():
-            self.feed.publish(dict(blank("transcribing"), src=text.strip(), zh=""))
+        if start >= self.last_locked and self.time - end <= 15 and text:
+            self._seq += 1
+            seq = self._seq
+            self.feed.publish(dict(blank("transcribing"), src=text, zh=""))
+            if self.translator is not None:
+                threading.Thread(
+                    target=self._translate_async,
+                    args=(seq, text),
+                    name="live-translate",
+                    daemon=True,
+                ).start()
 
 
-def run_audio(args, feed, recording=None, speech=None):
+def available_libraries(packs):
+    libs = list(BASE_LIBRARIES)
+    if (packs / "police" / "fp_index.bin").is_file() and (packs / "police" / "subtitles.sqlite").is_file():
+        libs.append("police")
+    return libs
+
+
+def run_audio(args, feed, recording=None, speech=None, translator=None):
     with ExitStack() as stack:
         dbs = {}
-        for lib in LIBRARIES:
+        for lib in available_libraries(args.packs):
             uri = (args.packs / lib / "subtitles.sqlite").resolve().as_uri() + "?mode=ro"
             dbs[lib] = stack.enter_context(closing(sqlite3.connect(uri, uri=True)))
-        cmd = [str(args.engine), str(args.packs), "48000", str(args.channels)]
-        if args.police_fft:
+        sample_rate = recording.sample_rate if recording else 48000
+        cmd = [str(args.engine), str(args.packs), str(sample_rate), str(args.channels)]
+        if args.police_fft and "police" in dbs:
             cmd.append("--police-fft")
         engine = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         stack.callback(engine.stdin.close)
@@ -243,13 +310,13 @@ def run_audio(args, feed, recording=None, speech=None):
         stack.callback(stop_child, engine)
         first = engine.stdout.readline()
         if not first or not json.loads(first).get("ready"):
-            raise RuntimeError("四库引擎启动失败，请检查终端诊断和资源版本。")
-        timeline = SpeechTimeline(feed, speech)
+            raise RuntimeError("字幕识别引擎启动失败，请检查终端诊断和资源版本。")
+        timeline = SpeechTimeline(feed, speech, translator=translator)
         worker = None
         if args.asr_model:
             from asr import SpeechFallback
             worker = SpeechFallback(model=args.asr_model, channels=args.channels, on_caption=timeline.caption,
-                                    executable=args.whisper_cli, language=args.asr_language)
+                                    executable=args.whisper_cli, language=args.asr_language, rate=sample_rate)
             stack.callback(worker.close)
         capture = None
         stream = None
@@ -297,11 +364,17 @@ def run_audio(args, feed, recording=None, speech=None):
         feed.publish(blank("listening"))
         last_key = None
         warned = False
+        last_level_emit = 0.0
         for line in engine.stdout:
             event = json.loads(line)
+            if getattr(args, "emit_level", False) and "level_db" in event:
+                now_mono = time.monotonic()
+                if now_mono - last_level_emit >= 0.25:
+                    last_level_emit = now_mono
+                    print(f"LEVEL {float(event['level_db']):.1f}", flush=True)
             if not event["locked"]:
                 if worker and worker.error and not warned:
-                    feed.publish(blank("listening", "通用语音转写已停止，请检查主机日志。四库仍在监听。"))
+                    feed.publish(blank("listening", "通用语音转写已停止，请检查主机日志。字幕库仍在监听。"))
                     warned = True
                 elif last_key is not None:
                     feed.publish(blank("listening"))
@@ -310,6 +383,8 @@ def run_audio(args, feed, recording=None, speech=None):
                 continue
             timeline.advance(event)
             lib, track = key = (event["lib"], event["track"])
+            if lib not in dbs:
+                continue
             received = time.monotonic()
             if key != last_key:
                 title, cues = read_track(dbs[lib], lib, track)
@@ -344,12 +419,17 @@ def main():
     source.add_argument("--app-audio", metavar="BUNDLE_ID", help="采集正在运行的 Mac 应用声音（macOS 13+）")
     source.add_argument("--device", default="default", help="Mac 输入设备名称或编号")
     parser.add_argument("--asr-model", type=Path, help="启用库外人声转写所用的 whisper.cpp 模型")
-    parser.add_argument("--whisper-cli", default="whisper-cli", help="whisper.cpp 可执行程序")
+    parser.add_argument("--whisper-cli", default="whisper-cli", help="whisper.cpp 可执行程序（支持 whisper-server / whisper-cli）")
     parser.add_argument("--asr-language", default="auto", help="语种代码，默认自动识别")
+    parser.add_argument("--translate-url", default="", help="可选：OpenAI 兼容翻译接口地址")
+    parser.add_argument("--translate-model", default="", help="可选：翻译模型名称")
+    parser.add_argument("--translate-key", default="", help="可选：翻译 API Key（建议用 SUBTITLE_TRANSLATE_KEY 环境变量）")
     parser.add_argument("--channels", type=int, choices=range(1, 5), default=2)
     parser.add_argument("--police-fft", action="store_true", help="启用 Mac 警台 FFT 复核")
+    parser.add_argument("--emit-level", action="store_true", help="定期输出实时音量供图形界面展示")
     parser.add_argument("--bind", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--strict-port", action="store_true", help="端口被占用时不自动切换端口")
     parser.add_argument("--cert", type=Path)
     parser.add_argument("--key", type=Path)
     args = parser.parse_args()
@@ -367,9 +447,14 @@ def main():
     if args.file and not args.file.is_file():
         parser.error("找不到音频文件")
     if args.asr_model and (not args.asr_model.is_file() or not shutil.which(args.whisper_cli)):
-        parser.error("转写需要可读的 whisper.cpp 模型和 whisper-cli 可执行程序")
+        parser.error("转写需要可读的 whisper.cpp 模型和 whisper-cli / whisper-server 可执行程序")
+    translator = None
+    if args.translate_url and args.translate_model:
+        from translator import LiveTranslator
+        key = args.translate_key or os.environ.get("SUBTITLE_TRANSLATE_KEY", "")
+        translator = LiveTranslator(args.translate_url, args.translate_model, api_key=key)
     feed = Feed()
-    with SubtitleServer((args.bind, args.port), Handler) as http:
+    with bind_server(args.bind, args.port, strict_port=args.strict_port) as http:
         http.feed = feed
         http.speech = Feed()
         speech_idle = blank("listening", "等待人声" if args.asr_model else "主机未启用通用人声转写")
@@ -378,31 +463,42 @@ def main():
             tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             tls.load_cert_chain(args.cert, args.key)
             http.tls = tls
+        proto = "https" if args.cert else "http"
         host = args.bind
+        secondary_host = None
         if host == "0.0.0.0":
             try:
-                host = subprocess.check_output(["scutil", "--get", "LocalHostName"], text=True).strip() + ".local"
+                local_host = subprocess.check_output(["scutil", "--get", "LocalHostName"], text=True).strip() + ".local"
             except (OSError, subprocess.CalledProcessError):
-                host = socket.gethostname()
-        if args.browser_input and args.bind == "0.0.0.0" and sys.platform.startswith("linux"):
-            host = "<运行 Docker 的电脑局域网 IP>"
-        print(f"同一局域网打开 {'https' if args.cert else 'http'}://{host}:{http.server_port}/", flush=True)
+                local_host = socket.gethostname()
+            if args.browser_input and sys.platform.startswith("linux"):
+                host = "<运行 Docker 的电脑局域网 IP>"
+            else:
+                lan_ip = detect_lan_ipv4()
+                if lan_ip:
+                    host = lan_ip
+                    if local_host and local_host != lan_ip:
+                        secondary_host = local_host
+                else:
+                    host = local_host
+        print(f"同一局域网打开 {proto}://{host}:{http.server_port}/", flush=True)
+        if secondary_host:
+            print(f"备用局域网地址 {proto}://{secondary_host}:{http.server_port}/", flush=True)
         serving = threading.Thread(target=http.serve_forever, daemon=True)
         serving.start()
         try:
             if args.browser_input:
                 http.input = BrowserInput(args.channels)
-                proto = "https" if args.cert else "http"
                 print(f"在主机浏览器开始收音：{proto}://localhost:{http.server_port}/input#{http.input.token}", flush=True)
                 while True:
                     feed.publish(blank("listening", "等待主机浏览器开始收音"))
                     recording = http.input.wait()
                     try:
-                        run_audio(args, feed, recording, http.speech)
+                        run_audio(args, feed, recording, http.speech, translator=translator)
                     finally:
                         http.input.release(recording)
                         http.speech.publish(speech_idle)
-            run_audio(args, feed, speech=http.speech)
+            run_audio(args, feed, speech=http.speech, translator=translator)
             http.speech.publish(blank("ended", "收音已结束"))
             feed.publish(blank("ended", "回放结束"))
             print("回放结束，按 Ctrl+C 关闭服务。", flush=True)

@@ -8,7 +8,14 @@ import sys
 import time
 
 # This module is bundled next to the same installer that the command line uses.
-from install_packs import install
+from install_packs import install, install_base, install_police
+
+SIZES = {
+    "base_packs.zip": 147961270,
+    "police_pack.zip": 2011477971,
+    "ggml-base-q5_1.bin": 59707625,
+    "ggml-silero-v6.2.0.bin": 885098,
+}
 
 RELEASE = "https://github.com/cuicui-V5/gtavi-radio-zh-android/releases/download/packs-v1.0.0/"
 BASE = ("base_packs.zip", RELEASE + "base_packs.zip", "be2e6f7664e0bc108a032cc64dbd43ee98b78ce669a952e0a42bd400a98784de")
@@ -20,8 +27,10 @@ VAD = ("ggml-silero-v6.2.0.bin", "https://huggingface.co/ggml-org/whisper-vad/re
        "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987")
 
 
-def fetch(asset, directory):
+def fetch(asset, directory, base_offset=0, grand_total=None):
     name, url, digest = asset
+    total_bytes = SIZES[name]
+    overall = grand_total or total_bytes
     file = directory / name
     part = file.with_name(name + ".part")
     if file.is_file():
@@ -36,7 +45,8 @@ def fetch(asset, directory):
         try:
             while curl.poll() is None:
                 size = part.stat().st_size if part.exists() else 0
-                print(f"正在下载 {name} · {size / 1048576:.1f} MiB", flush=True)
+                pct = min(99.5, (base_offset + min(size, total_bytes)) * 100.0 / overall)
+                print(f"PROGRESS {pct:.1f} 正在下载 {name} · {size / 1048576:.1f} / {total_bytes / 1048576:.1f} MiB", flush=True)
                 time.sleep(1)
             if curl.returncode:
                 raise ValueError("下载未完成，请检查网络或手动选择本地文件。")
@@ -59,15 +69,29 @@ def main():
     tmp.mkdir(exist_ok=True)
     with (tmp / "download.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if action == "packs":
-            base, police = (fetch(x, tmp) for x in (BASE, POLICE))
-            print("下载完成，正在校验并安装四库…", flush=True)
+        if action == "base":
+            base = fetch(BASE, tmp)
+            print("PROGRESS 99.8 下载完成，正在校验并安装基础三库…", flush=True)
+            install_base(base, destination)
+            base.unlink()
+        elif action == "police":
+            police = fetch(POLICE, tmp)
+            print("PROGRESS 99.8 下载完成，正在校验并安装警台扩展包…", flush=True)
+            install_police(police, destination)
+            police.unlink()
+        elif action == "packs":
+            total = SIZES[BASE[0]] + SIZES[POLICE[0]]
+            base = fetch(BASE, tmp, base_offset=0, grand_total=total)
+            police = fetch(POLICE, tmp, base_offset=SIZES[BASE[0]], grand_total=total)
+            print("PROGRESS 99.8 下载完成，正在校验并安装四库…", flush=True)
             install(base, police, destination)
             base.unlink()
             police.unlink()
         elif action == "model":
-            model = fetch(MODEL, tmp)
-            fetch(VAD, tmp).replace(destination.with_name(VAD[0]))
+            total = SIZES[MODEL[0]] + SIZES[VAD[0]]
+            model = fetch(MODEL, tmp, base_offset=0, grand_total=total)
+            vad = fetch(VAD, tmp, base_offset=SIZES[MODEL[0]], grand_total=total)
+            vad.replace(destination.with_name(VAD[0]))
             model.replace(destination)
         else:
             raise ValueError("未知安装选项")
