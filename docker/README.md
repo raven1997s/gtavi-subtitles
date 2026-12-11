@@ -1,41 +1,105 @@
-# 用 Docker 开字幕
+# Docker 部署指南
 
-Mac、Windows 可以使用 Docker Desktop；Linux 可以使用 Docker Engine 和 Compose v2。四个识别库与通用语音模型保存在运行 Docker 的电脑上。iPhone 和 iPad 只需 Safari。[安装 Docker](https://docs.docker.com/get-docker/)
+适用于 **Windows、Linux 以及 Intel Mac**（也可在 Apple Silicon Mac 上运行）。字幕库与语音模型保存在运行 Docker 的电脑上，手机或平板只需要浏览器即可观看。
 
-## 下载并启动
+- Windows / macOS：安装 [Docker Desktop](https://docs.docker.com/get-docker/)
+- Linux：安装 Docker Engine 与 Compose v2
 
-1. 启动电脑上的 Docker。在一个空文件夹里保存 [compose.yaml](https://github.com/raven1997s/gtavi-subtitles/releases/download/lan-1.3.0/compose.yaml)，再从下表下载适合这台电脑的镜像包，放进同一文件夹。保留压缩包的原文件名。
-2. 在这个文件夹打开终端，运行与你下载的文件对应的导入命令。Windows 用户可以在文件资源管理器的地址栏输入 `powershell` 后回车。
+---
 
-   | 电脑的处理器 | 下载 | 导入命令 |
+## 1. 快速开始（使用预构建镜像）
+
+1. 启动 Docker，新建一个空文件夹，下载 [compose.yaml（lan-1.3.0）](https://github.com/raven1997s/gtavi-subtitles/releases/download/lan-1.3.0/compose.yaml) 与对应 CPU 架构的镜像包放进同一目录（保持原文件名）：
+
+   | 电脑处理器架构 | 镜像下载 | 导入命令 |
    | --- | --- | --- |
-   | Intel 或 AMD | [下载 amd64 镜像](https://github.com/raven1997s/gtavi-subtitles/releases/download/lan-1.3.0/gtavi-subtitles-linux-amd64.tar.gz) | `docker load -i gtavi-subtitles-linux-amd64.tar.gz` |
-   | Apple M 系列或其他 ARM64 | [下载 arm64 镜像](https://github.com/raven1997s/gtavi-subtitles/releases/download/lan-1.3.0/gtavi-subtitles-linux-arm64.tar.gz) | `docker load -i gtavi-subtitles-linux-arm64.tar.gz` |
+   | **Intel / AMD（x86_64）** | [gtavi-subtitles-linux-amd64.tar.gz](https://github.com/raven1997s/gtavi-subtitles/releases/download/lan-1.3.0/gtavi-subtitles-linux-amd64.tar.gz) | `docker load -i gtavi-subtitles-linux-amd64.tar.gz` |
+   | **Apple M 系列 / ARM64** | [gtavi-subtitles-linux-arm64.tar.gz](https://github.com/raven1997s/gtavi-subtitles/releases/download/lan-1.3.0/gtavi-subtitles-linux-arm64.tar.gz) | `docker load -i gtavi-subtitles-linux-arm64.tar.gz` |
 
-3. 在同一个终端运行 `docker compose up --no-build --pull never`。首次启动会下载字幕资源和语音模型。等终端显示收音链接，再打开浏览器。
+2. 在该文件夹中打开终端（Windows 可在资源管理器地址栏输入 `powershell` 回车），先执行上表对应的 `docker load` 命令导入镜像。
+3. 启动服务：
 
-## 收音并观看字幕
+   ```sh
+   docker compose up --no-build --pull never
+   ```
 
-1. **在运行 Docker 的电脑上**打开终端里以 `http://localhost:8765/input#` 开头的完整链接，点「开始收音」并允许使用麦克风。让麦克风能听到游戏声音，保持这个页面打开。
-2. **选择字幕显示设备。**
+   首次启动会自动下载字幕库与语音模型，下载中断后重新执行同一命令即可续传。看到终端输出 `http://localhost:8765/input#...` 收音链接后，即表示服务就绪。
 
-   - **同一台电脑。** 在浏览器另开一个标签，访问 `http://localhost:8765/`。
-   - **手机或平板。** 连到同一家庭网络，在 Safari 输入 `http://电脑的局域网IP:8765/`。例如电脑的 IP 是 `192.168.1.20`，就打开 `http://192.168.1.20:8765/`。局域网 IP 可在电脑的网络设置中查看。电脑首次出现防火墙提示时允许可信局域网访问此端口。
+---
 
-终端按 Ctrl+C 停止；后台启动用 `docker compose up -d`，再用 `docker compose logs -f subtitles` 查看收音链接。停止服务可运行 `docker compose down`。资源会保存在项目的 `resources/` 下。
+## 2. 收音并观看字幕
 
-## 从源码构建
+1. **打开收音页（必须在运行 Docker 的电脑上）**：
+   - 复制终端里以 `http://localhost:8765/input#` 开头的完整链接到本机浏览器打开。
+   - 点击 **「开始收音」** 并允许浏览器使用麦克风，让麦克风能清晰听到电视或音箱的游戏声音，保持该标签页开启。
+2. **打开字幕页**：
+   - **同一台电脑**：另开一个标签页，访问 `http://localhost:8765/`。
+   - **iPhone / iPad / 其他设备**：连到同一家庭网络，在浏览器访问 `http://<电脑局域网IP>:8765/`（例如 `http://192.168.1.20:8765/`）。若系统弹出防火墙询问，请允许可信局域网访问 `8765` 端口。
+3. **副屏操作**：
+   - 横放手机或平板可获得更大字幕区；顶栏支持 **整轨、听写、显示（字号 / 仅中文 / 纯黑 OLED）、同步、全屏**。iOS Safari 可通过「分享 → 添加到主屏幕」实现无地址栏全屏。
 
-1. 下载并解压这个项目，或者运行 `git clone https://github.com/raven1997s/gtavi-subtitles.git`。在有 `compose.yaml` 的目录打开终端。
-2. 运行 `docker compose up --build`。第一次会编译 CPU 版 whisper.cpp 与四库识别引擎，再从官方来源下载两个资源 ZIP 和多语言模型。为镜像、安装过程和资源预留约 6 GiB 以上可用空间。下载中断后重新执行同一命令即可续传。已安装的四库可直接复用。启动后，按上面的步骤打开收音页和字幕页。
+### 常用运维命令
 
-## 已有数据和离线使用
+| 场景 | 命令 |
+| --- | --- |
+| 前台停止 | 在终端按 `Ctrl + C` |
+| 后台运行 | `docker compose up -d --no-build --pull never` |
+| 查看收音链接与日志 | `docker compose logs -f subtitles` |
+| 停止并移除容器 | `docker compose down` |
 
-- 想先安装电台、音乐和路人对话时，在 `compose.yaml` 同目录的 `.env` 加上 `SUBTITLE_POLICE=0` 后启动。之后要加警台库，把它改为 `SUBTITLE_POLICE=1`，用同一数据目录重新运行 `docker compose up --no-build --pull never`。
-- 已有当前版本的 Mac 四库时，可把 `radio/`、`music/`、`npc/`、`police/` 放在 `resources/mac/`。也可把原版 `base_packs.zip` 和 `police_pack.zip` 放在 `resources/`，启动时会校验 SHA-256 并解包。手动放入的 ZIP 会保留。 [上游资源](https://github.com/cuicui-V5/gtavi-radio-zh-android/releases/tag/packs-v1.0.0)
-- 已有模型时，可把 `ggml-base-q5_1.bin` 和 `ggml-silero-v6.2.0.bin` 放到 `resources/`。未收录的可辨识人声交给本地语音模型；四库命中时使用原版字幕；展开「持续人声听写」可同时查看所收混合音频的原语种转写。环境声、重叠对白、很短的语句可能无法准确转写。可设置 `SUBTITLE_ASR=0` 仅运行四库。 [Whisper 多语言模型](https://huggingface.co/ggerganov/whisper.cpp) · [语音活动检测模型](https://huggingface.co/ggml-org/whisper-vad)
-- 默认资源路径可通过项目目录的 `.env` 设置 `SUBTITLE_DATA`；路径指向包含 `mac/` 和模型的目录。镜像和资源准备好后可用 `docker compose up --no-build --pull never` 离线启动。首次使用发布镜像归档时，先在相同 CPU 架构的机器上执行 `docker load -i 路径/镜像.tar.gz`。
-- 如需处理文件，把录音放在 `media/game.wav`。先停掉当前占用 8765 端口的实例，再运行 `docker compose run --rm --service-ports subtitles --file /media/game.wav --police-fft`。可通过 `SUBTITLE_MEDIA` 指定其他只读媒体目录。
-- 如需把宿主外部采集器的原始数字音频交给容器，将 **48 kHz 双声道 PCM16LE** 接入 `docker compose run --rm --service-ports -T subtitles --pcm-stdin --police-fft` 的标准输入。macOS 上按单个应用捕获 Remote Play 声音也可直接使用原生 Mac 入口。 [Mac 使用指南](../mac/README.md)
+数据默认持久化在同目录的 `resources/` 文件夹中。
 
-Docker 版通过 KissFFT 加速警台波形对齐并沿用相同的精算核验。镜像内的编译测试覆盖四库锁定和波形对照；具体设备性能取决于分配的 CPU 和内存。
+---
+
+## 3. 配置项与按需安装（`.env` 环境变量）
+
+可在 `compose.yaml` 同目录下创建 `.env` 文件自定义行为：
+
+| 环境变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `SUBTITLE_POLICE` | `1` | 设为 `0` 时仅安装基础三库（电台 / 音乐 / NPC），体积小、启动快；后续改为 `1` 并重启即可无缝追加警台库，不会覆盖已有数据 |
+| `SUBTITLE_ASR` | `1` | 设为 `0` 时关闭本地 Whisper 库外人声听写，仅运行声学指纹字幕库 |
+| `SUBTITLE_DATA` | `./resources` | 自定义字幕库与模型的数据目录路径（目录内含 `mac/` 与模型文件） |
+| `SUBTITLE_MEDIA` | `./media` | 本地测试音频挂载目录（只读映射至容器内 `/media`） |
+| `SUBTITLE_IMAGE` | `ghcr.io/raven1997s/gtavi-subtitles:lan-1.3.0` | 覆盖使用的镜像标签 |
+
+---
+
+## 4. 复用已有数据与纯离线启动
+
+- **复用已解包的四库**：把 `radio/`、`music/`、`npc/`、`police/` 放入 `resources/mac/` 目录即可直接识别。
+- **复用官方 ZIP**：把上游发布的 `base_packs.zip` 和 `police_pack.zip` 放入 `resources/`，容器启动时会校验 SHA-256 并自动解包，原始 ZIP 不会被删除（[上游资源下载](https://github.com/cuicui-V5/gtavi-radio-zh-android/releases/tag/packs-v1.0.0)）。
+- **复用语音模型**：将 `ggml-base-q5_1.bin`（[whisper.cpp 模型](https://huggingface.co/ggerganov/whisper.cpp)）与 `ggml-silero-v6.2.0.bin`（[VAD 模型](https://huggingface.co/ggml-org/whisper-vad)）放入 `resources/`。
+- **纯离线运行**：当镜像与上述资源全部就绪后，直接运行 `docker compose up --no-build --pull never` 即可完全离线启动。
+
+> *说明：本地 Whisper 仅对未命中四库的可辨识人声做原语种转写（展开顶栏「听写」可随时查看实时转写流）；在强环境噪音、多人重叠对白或极短语句下准确率会有所下降。*
+
+---
+
+## 5. 进阶用法与从源码构建
+
+### 回放本地录音文件
+把测试音频放在 `media/game.wav`（先停掉占用 `8765` 端口的现有容器），然后运行：
+
+```sh
+docker compose run --rm --service-ports subtitles --file /media/game.wav --police-fft
+```
+
+### 从宿主机管道输入原始 PCM
+将 **48 kHz 双声道 PCM16LE** 音频流通过标准输入送入容器：
+
+```sh
+docker compose run --rm --service-ports -T subtitles --pcm-stdin --police-fft
+```
+
+*(macOS 上若希望直接捕获 PS Remote Play 等单个应用的声音，推荐直接使用 [Mac 图形版](../mac/gui/README.md) 或 [Mac 命令行版](../mac/README.md)。)*
+
+### 从源码构建镜像
+
+```sh
+git clone https://github.com/raven1997s/gtavi-subtitles.git
+cd gtavi-subtitles
+docker compose up --build
+```
+
+首次构建会在容器内编译 CPU 版 `whisper.cpp` 与四库识别引擎（通过 KissFFT 加速警台波形对齐），并自动下载字幕库与语音模型，请预留 **6 GiB 以上**可用磁盘空间。
