@@ -97,7 +97,12 @@
 | [mac/README.md](mac/README.md) | **Mac 命令行指南**：终端启动、参数说明、警台 FFT 加速与自动化回归测试 |
 | [DEV_GUIDE.md](DEV_GUIDE.md) | **开发者技术手册**：C++20 识别管线、二进制索引格式、Android App 构建与架构说明 |
 
-## 致谢
+## 开源协议与致谢
 
-- 原版 Android 应用来自 [cuicui-V5/gtavi-radio-zh-android](https://github.com/cuicui-V5/gtavi-radio-zh-android)。
-- 声学指纹与字幕资源来自 [liusihang/Veyra-LocalizationPlus](https://github.com/liusihang/Veyra-LocalizationPlus)。
+本项目自有代码采用 GNU GPL v3（`GPL-3.0-only`）。[查看许可证全文](LICENSE)
+
+- 原版 Android 应用与 C++ 识别引擎来自 cuicui-V5。该上游仓库目前未公开声明代码许可证，相关代码的使用与再分发以权利人的授权为准。[Android 上游](https://github.com/cuicui-V5/gtavi-radio-zh-android)
+- 声学指纹方案、指纹库与字幕资源源自 Veyra-LocalizationPlus。Veyra 自有代码采用 `GPL-3.0-only`，字幕与指纹数据的授权以对应资源发布方的声明为准。[Veyra-LocalizationPlus](https://github.com/liusihang/Veyra-LocalizationPlus) · [许可声明](https://github.com/liusihang/Veyra-LocalizationPlus/blob/main/NOTICE.md) · [第三方声明](https://github.com/liusihang/Veyra-LocalizationPlus/blob/main/THIRD_PARTY_NOTICES.md)
+- 第三方组件沿用各自许可。FFmpeg 按构建配置适用 LGPL 或 GPL，KissFFT 采用 BSD-3-Clause，whisper.cpp 采用 MIT。
+
+感谢 [LINUX DO](https://linux.do) 社区为开源项目提供交流空间。
